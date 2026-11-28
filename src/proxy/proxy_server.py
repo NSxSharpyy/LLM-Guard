@@ -10,7 +10,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
+from src.proxy.metrics import GuardRuntimeMetrics
+from src.proxy.payload_guard import inspect_request_limits
 from src.security.auth import TenantContext, authenticate_request
+from src.security.canary_guard import inspect_canary_payload, inspect_canary_text
 from src.security.pii_guard import inspect_and_sanitize_payload
 from src.security.prompt_guard import inspect_chat_payload
 from src.security.rate_limiter import SlidingWindowRateLimiter
@@ -25,6 +28,7 @@ class ProxyState:
     rate_limiter: SlidingWindowRateLimiter = SlidingWindowRateLimiter(window_seconds=60.0)
     siem_logger: SIEMEventLogger = SIEMEventLogger()
     latency_logger: LatencyMetricsLogger = LatencyMetricsLogger()
+    metrics: GuardRuntimeMetrics = GuardRuntimeMetrics()
 
 
 state = ProxyState()
@@ -49,8 +53,6 @@ async def _log_latency_safely(
         logging.getLogger(__name__).exception(
             "Failed to write latency metric for trace_id=%s", trace_id
         )
-
-
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -104,6 +106,8 @@ async def healthcheck() -> dict[str, object]:
         "guardrails": [
             "auth",
             "sliding_window_rate_limiter",
+            "payload_guard",
+            "canary_guard",
             "prompt_guard",
             "pii_dlp_guard",
             "output_guard",
@@ -112,20 +116,86 @@ async def healthcheck() -> dict[str, object]:
     }
 
 
+@app.get("/v1/guard/stats")
+async def guard_stats(request: Request) -> dict[str, object]:
+    """Authenticated runtime guardrail decision counters."""
+    tenant = authenticate_request(request)
+    snap = await state.metrics.snapshot()
+    return {
+        "tenant_id": tenant.tenant_id,
+        "version": "1.4.0",
+        "metrics": snap,
+    }
+
+
 async def stream_upstream_bytes(
     upstream_resp: httpx.Response,
     *,
     trace_id: str,
+    client_ip: str,
+    tenant: TenantContext,
+    dlp_rule_id: str,
+    dlp_risk_score: float,
+    pii_redacted: bool,
+    t_req_start: float,
     firewall_inspection_ms: float,
     t_upstream_start: float,
 ) -> AsyncGenerator[bytes, None]:
-    """Forward SSE chunks and record duration when stream handling ends."""
+    """
+    Zero-buffer async generator yielding raw SSE chunks directly as they arrive
+    from the upstream LLM while inspecting a sliding tail window for canary leaks.
+    """
+    rolling_window = ""
+    canary_triggered = False
     completed = False
     try:
         async for chunk in upstream_resp.aiter_raw():
-            if chunk:
-                yield chunk
-        completed = True
+            if not chunk:
+                continue
+            decoded = chunk.decode("utf-8", errors="replace")
+            rolling_window = (rolling_window + decoded)[-256:]
+            verdict = inspect_canary_text(rolling_window)
+            if verdict.blocked:
+                canary_triggered = True
+                total_guard_ms = (time.perf_counter() - t_req_start) * 1000.0
+                await state.metrics.record_block("canary_guard")
+                await state.siem_logger.log_event(
+                    trace_id=trace_id,
+                    client_ip=client_ip,
+                    user_id=tenant.user_id,
+                    user_role=tenant.user_role,
+                    action="BLOCK",
+                    rule_id=verdict.rule_id,
+                    ml_score=verdict.risk_score,
+                    latency_ms=total_guard_ms,
+                )
+                alert_payload = json.dumps(
+                    {
+                        "error": {
+                            "message": f"Blocked by LLM-Guard Canary Policy ({verdict.rule_id})",
+                            "rule_id": verdict.rule_id,
+                            "trace_id": trace_id,
+                        }
+                    }
+                )
+                yield f"data: {alert_payload}\n\ndata: [DONE]\n\n".encode("utf-8")
+                break
+            yield chunk
+
+        if not canary_triggered:
+            completed = True
+            total_guard_ms = (time.perf_counter() - t_req_start) * 1000.0
+            await state.metrics.record_allow(pii_redacted=pii_redacted)
+            await state.siem_logger.log_event(
+                trace_id=trace_id,
+                client_ip=client_ip,
+                user_id=tenant.user_id,
+                user_role=tenant.user_role,
+                action="ALLOW",
+                rule_id=dlp_rule_id,
+                ml_score=dlp_risk_score,
+                latency_ms=total_guard_ms,
+            )
     except (ClientDisconnect, GeneratorExit):
         pass
     finally:
@@ -140,7 +210,9 @@ async def stream_upstream_bytes(
                 firewall_inspection_ms=firewall_inspection_ms,
                 upstream_latency_ms=upstream_latency_ms,
                 upstream_measurement=(
-                    "stream_full_response" if completed else "stream_interrupted"
+                    "stream_full_response" if completed else
+                    "stream_blocked" if canary_triggered else
+                    "stream_interrupted"
                 ),
             )
 
@@ -170,6 +242,7 @@ async def proxy_chat_completions(request: Request) -> Response:
         )
         exc_headers["X-Trace-Id"] = trace_id
 
+        await state.metrics.record_block("auth")
         await state.siem_logger.log_event(
             trace_id=trace_id,
             client_ip=client_ip,
@@ -204,6 +277,7 @@ async def proxy_chat_completions(request: Request) -> Response:
         exc_headers["X-Trace-Id"] = trace_id
         exc_headers["X-Tenant-Id"] = tenant.tenant_id
 
+        await state.metrics.record_block("rate_limit")
         await state.siem_logger.log_event(
             trace_id=trace_id,
             client_ip=client_ip,
@@ -243,6 +317,7 @@ async def proxy_chat_completions(request: Request) -> Response:
             upstream_latency_ms=None,
             upstream_measurement="not_forwarded",
         )
+        await state.metrics.record_block("malformed_json")
         await state.siem_logger.log_event(
             trace_id=trace_id,
             client_ip=client_ip,
@@ -259,6 +334,76 @@ async def proxy_chat_completions(request: Request) -> Response:
             headers={"X-Trace-Id": trace_id},
         )
 
+    # Stage 2.5: Request Byte Size & Message Turn Limits
+    payload_verdict = inspect_request_limits(raw_body=raw_body, parsed_body=parsed_body)
+    if payload_verdict.blocked:
+        latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
+        await state.metrics.record_block("payload_guard")
+        await state.siem_logger.log_event(
+            trace_id=trace_id,
+            client_ip=client_ip,
+            user_id=tenant.user_id,
+            user_role=tenant.user_role,
+            action="BLOCK",
+            rule_id=payload_verdict.rule_id,
+            ml_score=payload_verdict.risk_score,
+            latency_ms=latency_ms,
+        )
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": f"Blocked by LLM-Guard Payload Policy ({payload_verdict.rule_id}): {payload_verdict.reason}",
+                "rule_id": payload_verdict.rule_id,
+                "trace_id": trace_id,
+            },
+            headers={
+                "X-Trace-Id": trace_id,
+                "X-Tenant-Id": tenant.tenant_id,
+                "X-Guard-Rule-Id": payload_verdict.rule_id,
+            },
+        )
+
+    # Stage 2.8: Pre-Inference Canary-Token Exfiltration Check
+    canary_in_verdict = inspect_canary_payload(parsed_body)
+    if canary_in_verdict.blocked:
+        latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
+        await state.metrics.record_block("canary_guard")
+        await state.siem_logger.log_event(
+            trace_id=trace_id,
+            client_ip=client_ip,
+            user_id=tenant.user_id,
+            user_role=tenant.user_role,
+            action="BLOCK",
+            rule_id=canary_in_verdict.rule_id,
+            ml_score=canary_in_verdict.risk_score,
+            latency_ms=latency_ms,
+        )
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": f"Blocked by LLM-Guard Canary Policy ({canary_in_verdict.rule_id}): {canary_in_verdict.reason}",
+                "rule_id": canary_in_verdict.rule_id,
+                "trace_id": trace_id,
+            },
+            headers={
+                "X-Trace-Id": trace_id,
+                "X-Tenant-Id": tenant.tenant_id,
+                "X-Guard-Rule-Id": canary_in_verdict.rule_id,
+            },
+        )
+
     # Stage 3: Pre-Inference Prompt Injection & Jailbreak Guardrail
     guard_verdict = inspect_chat_payload(parsed_body)
     if guard_verdict.blocked:
@@ -269,6 +414,7 @@ async def proxy_chat_completions(request: Request) -> Response:
             upstream_latency_ms=None,
             upstream_measurement="not_forwarded",
         )
+        await state.metrics.record_block("prompt_guard")
         await state.siem_logger.log_event(
             trace_id=trace_id,
             client_ip=client_ip,
@@ -303,6 +449,7 @@ async def proxy_chat_completions(request: Request) -> Response:
             upstream_latency_ms=None,
             upstream_measurement="not_forwarded",
         )
+        await state.metrics.record_block("dlp_secret")
         await state.siem_logger.log_event(
             trace_id=trace_id,
             client_ip=client_ip,
@@ -347,6 +494,9 @@ async def proxy_chat_completions(request: Request) -> Response:
     }
 
     t_upstream_start = time.perf_counter()
+    firewall_inspection_ms = (
+        t_upstream_start - t_req_start
+    ) * 1000.0
 
     # 1. HIGH-THROUGHPUT SSE STREAMING PATH
     if is_stream:
@@ -380,21 +530,6 @@ async def proxy_chat_completions(request: Request) -> Response:
             )
 
         ttft_ms = (time.perf_counter() - t_upstream_start) * 1000.0
-        firewall_inspection_ms = (
-            t_upstream_start - t_req_start
-        ) * 1000.0
-        total_guard_ms = (time.perf_counter() - t_req_start) * 1000.0
-
-        await state.siem_logger.log_event(
-            trace_id=trace_id,
-            client_ip=client_ip,
-            user_id=tenant.user_id,
-            user_role=tenant.user_role,
-            action="ALLOW",
-            rule_id=dlp_verdict.rule_id,
-            ml_score=dlp_verdict.risk_score,
-            latency_ms=total_guard_ms,
-        )
 
         stream_headers = {
             "Cache-Control": "no-cache",
@@ -408,6 +543,12 @@ async def proxy_chat_completions(request: Request) -> Response:
             stream_upstream_bytes(
                 upstream_resp,
                 trace_id=trace_id,
+                client_ip=client_ip,
+                tenant=tenant,
+                dlp_rule_id=dlp_verdict.rule_id,
+                dlp_risk_score=dlp_verdict.risk_score,
+                pii_redacted=dlp_verdict.redacted,
+                t_req_start=t_req_start,
                 firewall_inspection_ms=firewall_inspection_ms,
                 t_upstream_start=t_upstream_start,
             ),
@@ -434,12 +575,44 @@ async def proxy_chat_completions(request: Request) -> Response:
             detail="Gateway Timeout: Upstream LLM engine exceeded response deadline",
         )
 
+    # Stage 5: Post-Inference Unary Canary-Token Exfiltration Check
+    upstream_text = upstream_resp.content.decode("utf-8", errors="replace")
+    canary_out_verdict = inspect_canary_text(upstream_text)
+    if canary_out_verdict.blocked:
+        total_latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=firewall_inspection_ms,
+            upstream_latency_ms=(time.perf_counter() - t_upstream_start) * 1000.0,
+            upstream_measurement="unary_full_response",
+        )
+        await state.metrics.record_block("canary_guard")
+        await state.siem_logger.log_event(
+            trace_id=trace_id,
+            client_ip=client_ip,
+            user_id=tenant.user_id,
+            user_role=tenant.user_role,
+            action="BLOCK",
+            rule_id=canary_out_verdict.rule_id,
+            ml_score=canary_out_verdict.risk_score,
+            latency_ms=total_latency_ms,
+        )
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": f"Blocked by LLM-Guard Canary Policy ({canary_out_verdict.rule_id}): {canary_out_verdict.reason}",
+                "rule_id": canary_out_verdict.rule_id,
+                "trace_id": trace_id,
+            },
+            headers={
+                "X-Trace-Id": trace_id,
+                "X-Tenant-Id": tenant.tenant_id,
+                "X-Guard-Rule-Id": canary_out_verdict.rule_id,
+            },
+        )
+
     transit_latency_ms = (time.perf_counter() - t_upstream_start) * 1000.0
     total_latency_ms = (time.perf_counter() - t_req_start) * 1000.0
-    firewall_inspection_ms = (
-        t_upstream_start - t_req_start
-    ) * 1000.0
-
     await _log_latency_safely(
         trace_id=trace_id,
         firewall_inspection_ms=firewall_inspection_ms,
@@ -447,6 +620,7 @@ async def proxy_chat_completions(request: Request) -> Response:
         upstream_measurement="unary_full_response",
     )
 
+    await state.metrics.record_allow(pii_redacted=dlp_verdict.redacted)
     await state.siem_logger.log_event(
         trace_id=trace_id,
         client_ip=client_ip,
