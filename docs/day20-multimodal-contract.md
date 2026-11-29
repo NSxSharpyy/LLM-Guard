@@ -51,8 +51,8 @@ Unexpected attachment fields are rejected.
 1. Validate the top-level input.
 2. Validate every attachment and its metadata.
 3. Convert the input into a `MultiModalInput` representation.
-4. Send the main text to `DLPInterceptor.redact()`.
-5. Send each attachment's extracted text to `DLPInterceptor.redact()` separately.
+4. Send the main text to `DLPInterceptor.redact()` with the supplied role.
+5. Send each attachment's extracted text to `DLPInterceptor.redact()` separately, using the same role.
 6. Use the same session ID for every redaction operation.
 7. Aggregate detected entity metadata.
 8. Return masked content, preserved metadata, total entity count, and sorted entity types.
@@ -102,6 +102,16 @@ All content is processed using the same session ID.
 The Redis-backed vault provides shared placeholder allocation across workers. Repeated sensitive values can therefore reuse their existing placeholders within the session, subject to the vault's entity matching rules.
 
 The handler does not independently allocate or manage placeholders.
+
+### Role-Based Masking
+
+The `process()` method accepts an optional `role` argument.
+
+- The supplied role is forwarded to every DLP redaction operation.
+- The same role applies to the main text and all attachments.
+- When `role=None`, the existing default full-masking behavior is preserved.
+- Role-specific authorization decisions remain controlled by the existing `MaskingPolicy`.
+- The multimodal handler does not independently implement authorization rules.
 
 ## 7. Validation and Error Handling
 

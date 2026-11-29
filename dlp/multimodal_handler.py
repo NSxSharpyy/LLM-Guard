@@ -153,7 +153,12 @@ class MultiModalHandler:
                         "a non-negative integer"
                     )
 
-    def process(self, raw_input: dict, session_id: str) -> dict:
+    def process(
+        self,
+        raw_input: dict,
+        session_id: str,
+        role: str = None,
+    ) -> dict:
         """Redact main text and attachment text using one shared session."""
 
         multimodal_input = MultiModalInput.from_dict(raw_input)
@@ -163,6 +168,7 @@ class MultiModalHandler:
         masked_text, text_entities = self._interceptor.redact(
             multimodal_input.text,
             session_id,
+            role=role,
         )
 
         all_entities.extend(text_entities)
@@ -174,6 +180,7 @@ class MultiModalHandler:
                 self._interceptor.redact(
                     attachment["extracted_text"],
                     session_id,
+                    role=role,
                 )
             )
 

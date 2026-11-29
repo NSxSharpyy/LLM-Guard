@@ -16,7 +16,7 @@ class FakeInterceptor:
         self.placeholders = {}
 
     def redact(self, text, session_id, role=None):
-        self.calls.append((text, session_id))
+        self.calls.append((text, session_id, role))
 
         entities = []
         masked_text = text
@@ -435,7 +435,7 @@ def test_same_session_id_is_used_for_every_content(
     assert len(fake_interceptor.calls) == 3
     assert all(
         session_id == "day20-shared-session"
-        for _, session_id in fake_interceptor.calls
+        for _, session_id, _ in fake_interceptor.calls
     )
 
 
@@ -515,3 +515,41 @@ def test_real_interceptor_reuses_and_restores_placeholder():
 
     finally:
         interceptor.end_session(session_id)
+
+
+def test_role_is_passed_to_main_text_and_attachments(handler):
+    raw_input = {
+        "text": "Main text",
+        "attachments": [
+            {
+                "filename": "one.txt",
+                "extracted_text": "Attachment one",
+            },
+            {
+                "filename": "two.txt",
+                "extracted_text": "Attachment two",
+            },
+        ],
+    }
+
+    handler.process(
+        raw_input,
+        "day20-role-session",
+        role="Finance",
+    )
+
+    assert len(handler._interceptor.calls) == 3
+
+    assert all(
+        call[2] == "Finance"
+        for call in handler._interceptor.calls
+    )
+
+
+def test_default_role_is_none(handler):
+    handler.process(
+        {"text": "Contact alice@example.com"},
+        "day20-default-role-session",
+    )
+
+    assert handler._interceptor.calls[-1][2] is None
