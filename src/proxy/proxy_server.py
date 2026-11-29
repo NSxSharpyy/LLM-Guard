@@ -12,7 +12,13 @@ from starlette.requests import ClientDisconnect
 from src.proxy.metrics import GuardRuntimeMetrics
 from src.proxy.payload_guard import inspect_request_limits
 from src.security.auth import TenantContext, authenticate_request
-from src.security.canary_guard import inspect_canary_payload, inspect_canary_text
+from src.security.canary_guard import (
+    inspect_canary_payload,
+    inspect_canary_text,
+    list_runtime_canary_tokens,
+    register_runtime_canary_token,
+    revoke_runtime_canary_token,
+)
 from src.security.pii_guard import inspect_and_sanitize_payload
 from src.security.prompt_guard import inspect_chat_payload
 from src.security.rate_limiter import SlidingWindowRateLimiter
@@ -102,6 +108,70 @@ async def guard_stats(request: Request) -> dict[str, object]:
         "version": "1.4.0",
         "metrics": snap,
     }
+
+
+@app.get("/v1/guard/canary")
+async def get_canary_registry(request: Request) -> dict[str, object]:
+    """List active runtime canary token metadata for authenticated tenants."""
+    tenant = authenticate_request(request)
+    registry = await list_runtime_canary_tokens()
+    return {
+        "tenant_id": tenant.tenant_id,
+        "rule_id": "CANARY-001-TOKEN-EXFILTRATION",
+        **registry,
+    }
+
+
+@app.post("/v1/guard/canary")
+async def add_canary_token(request: Request) -> JSONResponse:
+    """Register a dynamic canary token at runtime without restarting the proxy."""
+    tenant = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Malformed JSON payload"})
+
+    token = body.get("token") if isinstance(body, dict) else None
+    if not isinstance(token, str):
+        return JSONResponse(status_code=400, content={"detail": "Field 'token' must be a string"})
+
+    try:
+        result = await register_runtime_canary_token(token)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    return JSONResponse(
+        status_code=201,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "rule_id": "CANARY-001-TOKEN-EXFILTRATION",
+            **result,
+        },
+    )
+
+
+@app.delete("/v1/guard/canary")
+async def delete_canary_token(request: Request) -> JSONResponse:
+    """Revoke a runtime-registered canary token."""
+    tenant = authenticate_request(request)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"detail": "Malformed JSON payload"})
+
+    token = body.get("token") if isinstance(body, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        return JSONResponse(status_code=400, content={"detail": "Field 'token' must be a non-empty string"})
+
+    result = await revoke_runtime_canary_token(token)
+    return JSONResponse(
+        status_code=200,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "rule_id": "CANARY-001-TOKEN-EXFILTRATION",
+            **result,
+        },
+    )
 
 
 async def stream_upstream_bytes(
