@@ -98,3 +98,35 @@ From the repository root, with the project Python environment activated:
 python scripts/build_taxonomy_matrix.py
 python -m unittest tests.test_taxonomy_matrix -v
 ```
+
+## Day 4 — Synthetic Payload Mutation Engine
+
+The mutation engine creates deterministic test variants from the existing
+prompt corpus. It writes a separate CSV report and does not modify the source.
+
+Supported transformations:
+- Visible character insertion
+- Unicode zero-width-space insertion
+- Leetspeak substitutions
+- Phonetic substitutions
+- Hindi, Russian, and Spanish language test prefixes
+
+Each generated record preserves the source columns and adds a stable variant
+ID, parent prompt ID, mutation type, and language label.
+
+Generate the report with:
+
+```bash
+python scripts/mutate_payloads.py \
+  --input data/prompts/adversarial_prompts.csv \
+  --output reports/mutated_attack_prompts.csv
+```
+
+Run the Day 4 unit tests with:
+
+```bash
+python -m unittest tests.test_mutate_payloads -v
+```
+
+Generated variants are test fixtures, not evidence of a security bypass.
+Evaluate them only against authorized project test environments.
