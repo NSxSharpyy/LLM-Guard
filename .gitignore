@@ -1,0 +1,17 @@
+# Python virtual environments
+.venv/
+venv/
+.env/
+
+# Python cache and test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local environment and generated output
+.env
+.env.*
+!.env.example
+*.log
