@@ -8,7 +8,7 @@ Placeholder allocation is shared across workers through Redis.
 import threading
 
 from dlp.dlp_engine import DLPEngine
-from dlp.redis_vault import RedisVault
+from dlp.resilient_vault import ResilientVault
 from dlp.vault import PLACEHOLDER_PATTERN
 from dlp.output_scanner import OutputScanner
 
@@ -26,11 +26,11 @@ class DLPInterceptor:
     ):
         self._engine = DLPEngine(include_original_value=True)
 
-        self._vault = vault if vault is not None else RedisVault(
-            host=redis_host,
-            port=redis_port,
-            db=redis_db,
-            password=redis_password,
+        self._vault = vault if vault is not None else ResilientVault(
+            redis_host=redis_host,
+            redis_port=redis_port,
+            redis_db=redis_db,
+            redis_password=redis_password,
             ttl_seconds=ttl_seconds,
         )
         # Initialize the output response scanner.
@@ -275,3 +275,20 @@ class DLPInterceptor:
             return bool(self._vault.ping())
         except Exception:
             return False
+
+    def is_vault_degraded(self) -> bool:
+        """Return True when Redis is unavailable and local fallback is active."""
+
+        checker = getattr(
+            self._vault,
+            "is_using_fallback",
+            None,
+        )
+
+        if checker is None:
+            return False
+
+        try:
+            return bool(checker())
+        except Exception:
+            return True
