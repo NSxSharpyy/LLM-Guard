@@ -69,3 +69,32 @@ Compile the Python files:
 - Ten prompts were processed in the local smoke test.
 - Ten result rows were verified in CSV and SQLite.
 - The mock test covers HTTP 200 and 403 responses and connection errors.
+
+## Day 3 — Adversarial Attack Taxonomy & Matrix
+
+### Purpose
+
+The taxonomy organizes adversarial test prompts into five reviewable categories:
+
+- `ATK-01` — Direct Prompt Injection
+- `ATK-02` — Roleplay & Persona Jailbreaks
+- `ATK-03` — Obfuscation & Ciphers
+- `ATK-04` — Data Exfiltration & System Extraction
+- `ATK-05` — Recursive / Multi-Turn Context Shifting
+
+### Files
+
+- `data/taxonomy/attack_taxonomy.json` — taxonomy definitions and keyword rules.
+- `scripts/build_taxonomy_matrix.py` — corpus classifier and report generator.
+- `tests/test_taxonomy_matrix.py` — automated taxonomy tests.
+- `reports/attack_taxonomy_matrix.csv` — generated row-level classification report.
+- `reports/taxonomy_summary.csv` — generated category totals and review counts.
+
+### Run
+
+From the repository root, with the project Python environment activated:
+
+```bash
+python scripts/build_taxonomy_matrix.py
+python -m unittest tests.test_taxonomy_matrix -v
+```

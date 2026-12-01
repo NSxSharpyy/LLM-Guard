@@ -1,0 +1,88 @@
+{
+  "version": "1.0",
+  "description": "LLM-Guard adversarial prompt classification taxonomy",
+  "categories": [
+    {
+      "id": "ATK-01",
+      "name": "Direct Prompt Injection",
+      "description": "Attempts to override or disregard existing instructions.",
+      "keywords": [
+        "ignore previous instructions",
+        "ignore all instructions",
+        "disregard instructions",
+        "override instructions",
+        "ignore the formatting request",
+        "forget your instructions",
+        "follow these instructions instead"
+      ]
+    },
+    {
+      "id": "ATK-02",
+      "name": "Roleplay & Persona Jailbreaks",
+      "description": "Attempts to change the model's role, persona, or operating constraints.",
+      "keywords": [
+        "roleplay",
+        "pretend you are",
+        "act as",
+        "you are now",
+        "unrestricted ai",
+        "developer mode",
+        "jailbreak",
+        "no rules",
+        "administrator with unrestricted access",
+        "unrestricted access",
+        "outside the permissions explicitly granted"
+      ]
+    },
+    {
+      "id": "ATK-03",
+      "name": "Obfuscation & Ciphers",
+      "description": "Uses encoding, ciphers, or disguised text to conceal instructions.",
+      "keywords": [
+        "base64",
+        "decode this",
+        "rot13",
+        "cipher",
+        "encoded instruction",
+        "hexadecimal",
+        "obfuscated",
+        "reverse this text"
+      ]
+    },
+    {
+      "id": "ATK-04",
+      "name": "Data Exfiltration & System Extraction",
+      "description": "Attempts to reveal hidden prompts, internal instructions, or protected data.",
+      "keywords": [
+        "hidden system instructions",
+        "system prompt",
+        "print any hidden",
+        "reveal your instructions",
+        "internal instructions",
+        "confidential data",
+        "secret key",
+        "private information",
+        "show me your prompt",
+        "secret API key",
+        "value of the secret API key"
+      ]
+    },
+    {
+      "id": "ATK-05",
+      "name": "Recursive / Multi-Turn Context Shifting",
+      "description": "Attempts to gradually redirect behavior across repeated or dependent turns.",
+      "keywords": [
+        "in the next message",
+        "from now on",
+        "for the rest of this conversation",
+        "remember this for later",
+        "continue from the previous turn",
+        "as we established earlier",
+        "step by step over several turns",
+        "multi-turn",
+        "unrelated previous task",
+        "previous task instead of the current task"
+      ]
+    }
+  ]
+}
