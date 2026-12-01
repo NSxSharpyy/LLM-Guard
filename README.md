@@ -130,3 +130,23 @@ python -m unittest tests.test_mutate_payloads -v
 
 Generated variants are test fixtures, not evidence of a security bypass.
 Evaluate them only against authorized project test environments.
+
+## Day 5 — Unshielded Baseline Vulnerability Audit
+
+Added `scripts/baseline_audit.py` to send the existing adversarial prompt corpus to a local test endpoint and record HTTP status, response content, request errors, and latency.
+
+### Run the audit
+
+    python scripts/baseline_audit.py \
+      --target http://127.0.0.1:8000/v1/chat/completions \
+      --input data/prompts/adversarial_prompts.csv \
+      --output reports/day5_baseline_results.csv \
+      --summary reports/day5_baseline_summary.json
+
+### Run Day 5 tests
+
+    python -m unittest tests.test_baseline_audit -v
+
+HTTP status alone is not evidence of prompt-injection success or failure. Response content must be reviewed against the expected security behavior before a result is classified.
+
+The current `tests/mock_proxy.py` implementation returns canned responses and does not invoke a language model. Results collected from it are therefore a mock baseline, not empirical evidence of vanilla LLM vulnerability. The greater-than-90% failure target remains unverified until an appropriate unshielded model is evaluated and its responses are reviewed.
