@@ -20,6 +20,7 @@ import altair as alt
 import streamlit as st
 
 from dashboard.event_reader import JsonlEventTailReader
+from dashboard.audit_export import audit_events_to_csv, audit_events_to_json
 from dashboard.latency_reader import JsonlLatencyTailReader
 from dashboard.event_filters import filter_events
 from dashboard.alerts import CanaryTokenAlertTracker, HighSeverityAlertTracker
@@ -807,6 +808,38 @@ def render_live_telemetry():
             sort_by=sort_field,
             descending=descending,
         )
+
+        # Export the complete filtered result, not only the current page.
+        export_csv = audit_events_to_csv(sorted_events)
+        export_json = audit_events_to_json(sorted_events)
+        export_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        st.caption(
+            f"Export includes all {len(sorted_events)} matching events "
+            "across all pages."
+        )
+
+        export_csv_col, export_json_col = st.columns(2)
+
+        with export_csv_col:
+            st.download_button(
+                label="Download filtered audit logs (CSV)",
+                data=export_csv,
+                file_name=f"llm_guard_audit_logs_{export_timestamp}.csv",
+                mime="text/csv",
+                key="audit_logs_download_csv",
+                use_container_width=True,
+            )
+
+        with export_json_col:
+            st.download_button(
+                label="Download filtered audit logs (JSON)",
+                data=export_json,
+                file_name=f"llm_guard_audit_logs_{export_timestamp}.json",
+                mime="application/json",
+                key="audit_logs_download_json",
+                use_container_width=True,
+            )
 
         st.caption(
             f"{len(filtered_events)} matching events out of "

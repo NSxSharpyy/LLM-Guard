@@ -44,6 +44,8 @@ services:
     environment:
       UPSTREAM_BASE_URL: http://mock-llm:8001
       SIEM_LOG_PATH: /app/logs/security_events.jsonl
+      CEF_LOG_PATH: /app/logs/security_events.cef
+      ECS_LOG_PATH: /app/logs/security_events.ecs.jsonl
       REDIS_URL: redis://redis:6379/0
     ports:
       - "127.0.0.1:${PROXY_HOST_PORT:-18000}:8000"
