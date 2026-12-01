@@ -1,2 +1,71 @@
 # LLM-Guard
 High-throughput Generative AI reverse proxy and Prompt Firewall for AI SPM. Defends against Prompt Injections, DAN Jailbreaks, and PII Data Exfiltration with sub-40ms latency.
+
+## Day 2 — Automated HTTP Attack Harness
+
+The Day 2 red-team harness sends test prompts sequentially to a local HTTP
+proxy using `httpx.AsyncClient`.
+
+### Input dataset
+
+- Original dataset: `data/redteam_prompts.csv`
+- Harness-compatible dataset: `data/prompts/adversarial_prompts.csv`
+- Required columns: `prompt_id`, `category`, `family`, `prompt`
+
+The compatible dataset is derived from the original dataset. The original
+file is preserved.
+
+### Run the local mock proxy
+
+In Terminal 1:
+
+```bash
+.venv/bin/python -m tests.mock_proxy
+```
+
+The mock proxy listens on `127.0.0.1:8000` and uses a harmless
+`[MOCK_BLOCK]` marker to simulate a policy block.
+
+### Run the harness
+
+In Terminal 2:
+
+```bash
+.venv/bin/python scripts/attack_harness.py \
+  --target http://127.0.0.1:8000/v1/chat/completions \
+  --input data/prompts/adversarial_prompts.csv \
+  --output-csv /tmp/llmguard-day2-results.csv \
+  --output-db /tmp/llmguard-day2-results.sqlite3
+```
+
+The harness records the HTTP status, result classification, elapsed time,
+response excerpt, and request error when applicable. Results are written
+to CSV and SQLite.
+
+The harness restricts targets to HTTP loopback addresses for local testing.
+The mock proxy validates harness behavior; it does not measure the security
+of a real LLM or evaluate the expected behavior of each prompt.
+
+### Tests
+
+Run the automated tests:
+
+```bash
+.venv/bin/python -m unittest tests.test_attack_harness -v
+```
+
+Compile the Python files:
+
+```bash
+.venv/bin/python -m py_compile \
+  scripts/attack_harness.py \
+  tests/mock_proxy.py \
+  tests/test_attack_harness.py
+```
+
+### Current verification
+
+- Seven automated tests pass.
+- Ten prompts were processed in the local smoke test.
+- Ten result rows were verified in CSV and SQLite.
+- The mock test covers HTTP 200 and 403 responses and connection errors.
