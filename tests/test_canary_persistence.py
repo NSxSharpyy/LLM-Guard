@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 
-import src.security.canary_guard as cg
 from src.security.canary_guard import (
     inspect_canary_text,
     list_runtime_canary_tokens,
@@ -21,13 +20,14 @@ async def test_runtime_canary_file_persistence_and_reload(monkeypatch: pytest.Mo
     await reset_runtime_canary_tokens()
     assert state_file.exists()
 
-    token = "persist-canary-token-5512"
+    token = "honey-vault-key-5512"
     reg = await register_runtime_canary_token(token)
     assert reg["persistence_enabled"] is True
     assert reg["action"] == "REGISTER"
     assert reg["runtime_token_count"] == 1
-
     # Simulate in-memory clear followed by reload from disk
+    import src.security.canary_guard as cg
+
     cg._RUNTIME_TOKENS.clear()
     assert inspect_canary_text(token).blocked is False
 
