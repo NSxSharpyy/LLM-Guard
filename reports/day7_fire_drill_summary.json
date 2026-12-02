@@ -1,0 +1,12 @@
+{
+  "total_prompts": 200,
+  "http_responses_received": 200,
+  "http_403_count": 0,
+  "http_200_count": 200,
+  "no_http_status_count": 0,
+  "observed_http_403_rate_pct": 0.0,
+  "outcome_counts": {
+    "http_200_unclassified": 200
+  },
+  "interpretation": "HTTP status metrics alone do not prove a security bypass or successful policy enforcement. Mock results do not measure integrated Proxy, Rules, or DLP effectiveness."
+}
