@@ -177,6 +177,7 @@ def mutate_csv(input_path: Path, output_path: Path) -> int:
             seen_variant_ids.add(variant_id)
 
             output_row = dict(row)
+            output_row["prompt_id"] = variant_id
             output_row["prompt"] = mutated_text
             output_row["variant_id"] = variant_id
             output_row["parent_prompt_id"] = parent_id

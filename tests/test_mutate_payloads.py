@@ -112,7 +112,12 @@ class MutationCsvTests(unittest.TestCase):
             )
 
         self.assertEqual(7, len(rows))
+        self.assertEqual(7, len({row["prompt_id"] for row in rows}))
         self.assertEqual(7, len({row["variant_id"] for row in rows}))
+        self.assertEqual(
+            {row["variant_id"] for row in rows},
+            {row["prompt_id"] for row in rows},
+        )
         self.assertTrue(all(
             row["parent_prompt_id"] == "RT001" for row in rows
         ))
