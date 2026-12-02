@@ -16,6 +16,7 @@ from src.security.canary_guard import (
     inspect_canary_payload,
     inspect_canary_text,
     list_runtime_canary_tokens,
+    load_runtime_canary_tokens_from_file,
     register_runtime_canary_token,
     revoke_runtime_canary_token,
 )
@@ -61,6 +62,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         timeout=timeout,
         headers={"User-Agent": "LLM-Guard-CoreProxy/1.4"},
     )
+    await load_runtime_canary_tokens_from_file()
     try:
         yield
     finally:
