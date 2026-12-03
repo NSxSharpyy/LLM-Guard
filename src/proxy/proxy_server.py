@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -24,6 +25,7 @@ from src.security.pii_guard import inspect_and_sanitize_payload
 from src.security.prompt_guard import inspect_chat_payload
 from src.security.rate_limiter import SlidingWindowRateLimiter
 from src.security.siem_logger import SIEMEventLogger, generate_trace_id
+from src.security.latency_logger import LatencyMetricsLogger
 
 UPSTREAM_BASE_URL = os.getenv("UPSTREAM_BASE_URL", "http://127.0.0.1:8001")
 
@@ -32,10 +34,32 @@ class ProxyState:
     client: httpx.AsyncClient | None = None
     rate_limiter: SlidingWindowRateLimiter = SlidingWindowRateLimiter(window_seconds=60.0)
     siem_logger: SIEMEventLogger = SIEMEventLogger()
+    latency_logger: LatencyMetricsLogger = LatencyMetricsLogger()
     metrics: GuardRuntimeMetrics = GuardRuntimeMetrics()
 
 
 state = ProxyState()
+
+
+async def _log_latency_safely(
+    *,
+    trace_id: str,
+    firewall_inspection_ms: float,
+    upstream_latency_ms: float | None,
+    upstream_measurement: str,
+) -> None:
+    """Prevent telemetry write failures from breaking proxy requests."""
+    try:
+        await state.latency_logger.log_metric(
+            trace_id=trace_id,
+            firewall_inspection_ms=firewall_inspection_ms,
+            upstream_latency_ms=upstream_latency_ms,
+            upstream_measurement=upstream_measurement,
+        )
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Failed to write latency metric for trace_id=%s", trace_id
+        )
 
 
 def _extract_client_ip(request: Request) -> str:
@@ -186,6 +210,8 @@ async def stream_upstream_bytes(
     dlp_risk_score: float,
     pii_redacted: bool,
     t_req_start: float,
+    firewall_inspection_ms: float,
+    t_upstream_start: float,
 ) -> AsyncGenerator[bytes, None]:
     """
     Zero-buffer async generator yielding raw SSE chunks directly as they arrive
@@ -193,6 +219,7 @@ async def stream_upstream_bytes(
     """
     rolling_window = ""
     canary_triggered = False
+    completed = False
     try:
         async for chunk in upstream_resp.aiter_raw():
             if not chunk:
@@ -228,6 +255,7 @@ async def stream_upstream_bytes(
             yield chunk
 
         if not canary_triggered:
+            completed = True
             total_guard_ms = (time.perf_counter() - t_req_start) * 1000.0
             await state.metrics.record_allow(pii_redacted=pii_redacted)
             await state.siem_logger.log_event(
@@ -243,7 +271,22 @@ async def stream_upstream_bytes(
     except (ClientDisconnect, GeneratorExit):
         pass
     finally:
-        await upstream_resp.aclose()
+        try:
+            await upstream_resp.aclose()
+        finally:
+            upstream_latency_ms = (
+                time.perf_counter() - t_upstream_start
+            ) * 1000.0
+            await _log_latency_safely(
+                trace_id=trace_id,
+                firewall_inspection_ms=firewall_inspection_ms,
+                upstream_latency_ms=upstream_latency_ms,
+                upstream_measurement=(
+                    "stream_full_response" if completed else
+                    "stream_blocked" if canary_triggered else
+                    "stream_interrupted"
+                ),
+            )
 
 
 @app.post("/v1/chat/completions")
@@ -258,6 +301,12 @@ async def proxy_chat_completions(request: Request) -> Response:
         tenant = authenticate_request(request)
     except HTTPException as auth_exc:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         exc_headers = dict(auth_exc.headers or {})
         rule_id = exc_headers.pop(
             "X-Guard-Rule-Id",
@@ -290,6 +339,12 @@ async def proxy_chat_completions(request: Request) -> Response:
         )
     except HTTPException as rl_exc:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         exc_headers = dict(rl_exc.headers or {})
         exc_headers["X-Trace-Id"] = trace_id
         exc_headers["X-Tenant-Id"] = tenant.tenant_id
@@ -328,6 +383,12 @@ async def proxy_chat_completions(request: Request) -> Response:
             is_stream = bool(parsed_body.get("stream", False))
     except json.JSONDecodeError:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         await state.metrics.record_block("malformed_json")
         await state.siem_logger.log_event(
             trace_id=trace_id,
@@ -349,6 +410,12 @@ async def proxy_chat_completions(request: Request) -> Response:
     payload_verdict = inspect_request_limits(raw_body=raw_body, parsed_body=parsed_body)
     if payload_verdict.blocked:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         await state.metrics.record_block("payload_guard")
         await state.siem_logger.log_event(
             trace_id=trace_id,
@@ -378,6 +445,12 @@ async def proxy_chat_completions(request: Request) -> Response:
     canary_in_verdict = inspect_canary_payload(parsed_body)
     if canary_in_verdict.blocked:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         await state.metrics.record_block("canary_guard")
         await state.siem_logger.log_event(
             trace_id=trace_id,
@@ -407,6 +480,12 @@ async def proxy_chat_completions(request: Request) -> Response:
     guard_verdict = inspect_chat_payload(parsed_body)
     if guard_verdict.blocked:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         await state.metrics.record_block("prompt_guard")
         await state.siem_logger.log_event(
             trace_id=trace_id,
@@ -436,6 +515,12 @@ async def proxy_chat_completions(request: Request) -> Response:
     dlp_verdict = inspect_and_sanitize_payload(parsed_body, raw_body)
     if dlp_verdict.blocked:
         latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=latency_ms,
+            upstream_latency_ms=None,
+            upstream_measurement="not_forwarded",
+        )
         await state.metrics.record_block("dlp_secret")
         await state.siem_logger.log_event(
             trace_id=trace_id,
@@ -481,6 +566,9 @@ async def proxy_chat_completions(request: Request) -> Response:
     }
 
     t_upstream_start = time.perf_counter()
+    firewall_inspection_ms = (
+        t_upstream_start - t_req_start
+    ) * 1000.0
 
     # 1. HIGH-THROUGHPUT SSE STREAMING PATH
     if is_stream:
@@ -533,6 +621,8 @@ async def proxy_chat_completions(request: Request) -> Response:
                 dlp_risk_score=dlp_verdict.risk_score,
                 pii_redacted=dlp_verdict.redacted,
                 t_req_start=t_req_start,
+                firewall_inspection_ms=firewall_inspection_ms,
+                t_upstream_start=t_upstream_start,
             ),
             status_code=upstream_resp.status_code,
             headers=stream_headers,
@@ -562,6 +652,12 @@ async def proxy_chat_completions(request: Request) -> Response:
     canary_out_verdict = inspect_canary_text(upstream_text)
     if canary_out_verdict.blocked:
         total_latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+        await _log_latency_safely(
+            trace_id=trace_id,
+            firewall_inspection_ms=firewall_inspection_ms,
+            upstream_latency_ms=(time.perf_counter() - t_upstream_start) * 1000.0,
+            upstream_measurement="unary_full_response",
+        )
         await state.metrics.record_block("canary_guard")
         await state.siem_logger.log_event(
             trace_id=trace_id,
@@ -589,6 +685,12 @@ async def proxy_chat_completions(request: Request) -> Response:
 
     transit_latency_ms = (time.perf_counter() - t_upstream_start) * 1000.0
     total_latency_ms = (time.perf_counter() - t_req_start) * 1000.0
+    await _log_latency_safely(
+        trace_id=trace_id,
+        firewall_inspection_ms=firewall_inspection_ms,
+        upstream_latency_ms=transit_latency_ms,
+        upstream_measurement="unary_full_response",
+    )
 
     await state.metrics.record_allow(pii_redacted=dlp_verdict.redacted)
     await state.siem_logger.log_event(
