@@ -4,6 +4,8 @@ Mock proxy server for Day 7 integration testing.
 Client -> DLPInterceptor -> Mock LLM -> DLPInterceptor -> Client
 """
 
+import os
+
 import requests
 from flask import Flask, jsonify, request
 
@@ -12,20 +14,49 @@ from dlp import DLPInterceptor
 
 app = Flask(__name__)
 
-# One interceptor instance shared by requests to this proxy.
-interceptor = DLPInterceptor()
+# Configure Redis through environment variables.
+interceptor = DLPInterceptor(
+    redis_host=os.getenv("REDIS_HOST", "localhost"),
+    redis_port=int(os.getenv("REDIS_PORT", "6379")),
+    redis_db=int(os.getenv("REDIS_DB", "0")),
+    redis_password=os.getenv("REDIS_PASSWORD"),
+)
 
-MOCK_LLM_URL = "http://127.0.0.1:6002/generate"
+# Configure the upstream mock LLM URL.
+MOCK_LLM_URL = os.getenv(
+    "MOCK_LLM_URL",
+    "http://127.0.0.1:6002/generate",
+)
+
 UPSTREAM_TIMEOUT = 10
 
 
 @app.get("/health")
 def health():
+    vault_available = interceptor.is_vault_healthy()
+    fallback_active = interceptor.is_vault_degraded()
+
+    redis_healthy = vault_available and not fallback_active
+
+    if not vault_available:
+        status = "unhealthy"
+        status_code = 503
+    elif fallback_active:
+        status = "degraded"
+        status_code = 200
+    else:
+        status = "healthy"
+        status_code = 200
+
     return jsonify({
-        "status": "healthy",
+        "status": status,
         "service": "mock-proxy",
         "active_sessions": interceptor.active_session_count(),
-    }), 200
+        "vault_available": vault_available,
+        "redis_healthy": redis_healthy,
+        "fallback_active": fallback_active,
+    }), status_code
+
 
 
 @app.post("/chat")
@@ -116,7 +147,7 @@ def end_session():
 
 if __name__ == "__main__":
     app.run(
-        host="127.0.0.1",
+        host="0.0.0.0",
         port=6001,
         debug=False,
     )

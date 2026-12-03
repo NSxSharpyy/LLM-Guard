@@ -21,5 +21,38 @@ services:
       timeout: 5s
       retries: 5
 
+  mock-llm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-guard-mock-llm
+    restart: unless-stopped
+    command: ["python", "-m", "mock_integration.mock_llm_server"]
+    ports:
+      - "127.0.0.1:6002:6002"
+    volumes:
+      - ./logs:/app/logs
+
+  mock-proxy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: llm-guard-mock-proxy
+    restart: unless-stopped
+    command: ["python", "-m", "mock_integration.mock_proxy_server"]
+    ports:
+      - "127.0.0.1:6001:6001"
+    environment:
+      DLP_HMAC_SECRET: "${DLP_HMAC_SECRET:?DLP_HMAC_SECRET must be set}"
+      REDIS_HOST: redis-day18
+      REDIS_PORT: "6379"
+      REDIS_DB: "0"
+      MOCK_LLM_URL: http://mock-llm:6002/generate
+    depends_on:
+      redis-day18:
+        condition: service_healthy
+      mock-llm:
+        condition: service_started
+
 volumes:
   llm_guard_redis_day18_data:

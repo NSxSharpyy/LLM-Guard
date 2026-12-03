@@ -9,6 +9,7 @@ Day 16: Infrastructure secret detection and IPv4 false-positive handling.
 
 import re
 import ipaddress
+import threading
 
 from presidio_analyzer import AnalyzerEngine
 
@@ -31,6 +32,22 @@ STANDARD_ENTITIES = [
 # All supported standard and custom entities
 SUPPORTED_ENTITIES = STANDARD_ENTITIES + CUSTOM_ENTITY_TYPES
 
+_SHARED_ANALYZER = None
+_SHARED_ANALYZER_LOCK = threading.Lock()
+
+
+def _get_shared_analyzer():
+    """Create and register one Presidio analyzer for the process."""
+    global _SHARED_ANALYZER
+
+    if _SHARED_ANALYZER is None:
+        with _SHARED_ANALYZER_LOCK:
+            if _SHARED_ANALYZER is None:
+                analyzer = AnalyzerEngine()
+                register_custom_recognizers(analyzer)
+                _SHARED_ANALYZER = analyzer
+
+    return _SHARED_ANALYZER
 
 class DLPEngine:
     """Detects and redacts PII and secrets using Presidio."""
@@ -42,8 +59,7 @@ class DLPEngine:
     ):
         self.include_original_value = include_original_value
 
-        self.analyzer = AnalyzerEngine()
-        register_custom_recognizers(self.analyzer)
+        self.analyzer = _get_shared_analyzer()
 
         self._masking_policy = (
             masking_policy
