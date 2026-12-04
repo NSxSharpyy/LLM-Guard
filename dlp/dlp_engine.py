@@ -7,11 +7,13 @@ Day 4: Deterministic semantic placeholder masking.
 Day 16: Infrastructure secret detection and IPv4 false-positive handling.
 """
 
+import os
 import re
 import ipaddress
 import threading
 
 from presidio_analyzer import AnalyzerEngine
+from presidio_analyzer.nlp_engine import NlpEngineProvider
 
 from dlp.pre_filter import might_contain_pii
 from dlp.custom_recognizers import (
@@ -43,7 +45,31 @@ def _get_shared_analyzer():
     if _SHARED_ANALYZER is None:
         with _SHARED_ANALYZER_LOCK:
             if _SHARED_ANALYZER is None:
-                analyzer = AnalyzerEngine()
+                model_name = os.getenv(
+                    "DLP_SPACY_MODEL",
+                    "en_core_web_lg",
+                )
+
+                nlp_config = {
+                    "nlp_engine_name": "spacy",
+                    "models": [
+                        {
+                            "lang_code": "en",
+                            "model_name": model_name,
+                        }
+                    ],
+                }
+
+                provider = NlpEngineProvider(
+                    nlp_configuration=nlp_config
+                )
+
+                nlp_engine = provider.create_engine()
+
+                analyzer = AnalyzerEngine(
+                    nlp_engine=nlp_engine
+                )
+
                 register_custom_recognizers(analyzer)
                 _SHARED_ANALYZER = analyzer
 

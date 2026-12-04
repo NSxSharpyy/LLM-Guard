@@ -5,6 +5,7 @@ Client -> DLPInterceptor -> Mock LLM -> DLPInterceptor -> Client
 """
 
 import os
+import time
 
 import requests
 from flask import Flask, jsonify, request
@@ -15,11 +16,24 @@ from dlp import DLPInterceptor
 app = Flask(__name__)
 
 # Configure Redis through environment variables.
+# Measure actual DLPInterceptor initialization time.
+_dlp_init_start = time.perf_counter()
+
 interceptor = DLPInterceptor(
     redis_host=os.getenv("REDIS_HOST", "localhost"),
     redis_port=int(os.getenv("REDIS_PORT", "6379")),
     redis_db=int(os.getenv("REDIS_DB", "0")),
     redis_password=os.getenv("REDIS_PASSWORD"),
+)
+
+DLP_INITIALIZATION_SECONDS = (
+    time.perf_counter() - _dlp_init_start
+)
+
+print(
+    f"DLPInterceptor initialized in "
+    f"{DLP_INITIALIZATION_SECONDS:.3f} seconds",
+    flush=True,
 )
 
 # Configure the upstream mock LLM URL.
@@ -55,6 +69,9 @@ def health():
         "vault_available": vault_available,
         "redis_healthy": redis_healthy,
         "fallback_active": fallback_active,
+        "dlp_initialization_seconds": round(
+            DLP_INITIALIZATION_SECONDS, 4
+        ),
     }), status_code
 
 

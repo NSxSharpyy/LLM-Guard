@@ -44,6 +44,7 @@ services:
       - "127.0.0.1:6001:6001"
     environment:
       DLP_HMAC_SECRET: "${DLP_HMAC_SECRET:?DLP_HMAC_SECRET must be set}"
+      DLP_SPACY_MODEL: en_core_web_sm
       REDIS_HOST: redis-day18
       REDIS_PORT: "6379"
       REDIS_DB: "0"
@@ -53,6 +54,16 @@ services:
         condition: service_healthy
       mock-llm:
         condition: service_started
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json, urllib.request; r=urllib.request.urlopen('http://127.0.0.1:6001/health', timeout=2); assert json.load(r)['status'] == 'healthy'"
+      interval: 1s
+      timeout: 3s
+      start_period: 1s
+      retries: 60
 
 volumes:
   llm_guard_redis_day18_data:

@@ -22,7 +22,8 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 # Stage 4: Install the spaCy model required by Presidio
-RUN python -m spacy download en_core_web_lg
+RUN python -m spacy download en_core_web_sm
+ENV DLP_SPACY_MODEL=en_core_web_sm
 
 # Stage 5: Copy application code
 COPY dlp/ ./dlp/
