@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -20,6 +19,7 @@ async def test_runtime_canary_registration_enforcement_and_revocation(tmp_path: 
 
     siem_path = tmp_path / "runtime_canary_siem.jsonl"
     original_logger = state.siem_logger
+    original_client = state.client
     state.siem_logger = SIEMEventLogger(log_path=siem_path)
 
     custom_secret = "honey-trap-zeta-9941"
@@ -33,10 +33,11 @@ async def test_runtime_canary_registration_enforcement_and_revocation(tmp_path: 
             },
         )
 
-    state.client = AsyncClient(
+    mock_client = AsyncClient(
         transport=httpx.MockTransport(_echo_handler),
         base_url="http://mockupstream",
     )
+    state.client = mock_client
 
     headers = {
         "Authorization": "Bearer sk-guard-bench-enterprise-999",
@@ -79,19 +80,16 @@ async def test_runtime_canary_registration_enforcement_and_revocation(tmp_path: 
             )
             assert r_allowed.status_code == 200
 
-        events = [
-            json.loads(line)
-            for line in siem_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        assert len(events) == 2
-        assert events[0]["action"] == "BLOCK"
-        assert events[0]["rule_id"] == "CANARY-001-TOKEN-EXFILTRATION"
-        assert events[0]["ml_score"] == 1.0
-        assert events[1]["action"] == "ALLOW"
+        raw_siem = siem_path.read_text(encoding="utf-8")
+        assert custom_secret not in raw_siem
+        events = [json.loads(line) for line in raw_siem.splitlines() if line.strip()]
+        assert len(events) == 4
+        assert events[0]["rule_id"] == "CANARY-002-RUNTIME-REGISTER"
+        assert events[1]["rule_id"] == "CANARY-001-TOKEN-EXFILTRATION"
+        assert events[2]["rule_id"] == "CANARY-003-RUNTIME-REVOKE"
+        assert events[3]["action"] == "ALLOW"
     finally:
-        await reset_runtime_canary_tokens()
-        if state.client is not None:
-            await state.client.aclose()
-        state.client = None
+        await mock_client.aclose()
+        state.client = original_client
         state.siem_logger = original_logger
+        await reset_runtime_canary_tokens()

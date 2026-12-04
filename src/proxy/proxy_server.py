@@ -127,27 +127,61 @@ async def get_canary_registry(request: Request) -> dict[str, object]:
 @app.post("/v1/guard/canary")
 async def add_canary_token(request: Request) -> JSONResponse:
     """Register a dynamic canary token at runtime without restarting the proxy."""
+    t_start = time.perf_counter()
+    trace_id = generate_trace_id()
+    client_ip = _extract_client_ip(request)
     tenant = authenticate_request(request)
     try:
         body = await request.json()
     except Exception:
-        return JSONResponse(status_code=400, content={"detail": "Malformed JSON payload"})
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Malformed JSON payload"},
+            headers={"X-Trace-Id": trace_id},
+        )
 
     token = body.get("token") if isinstance(body, dict) else None
     if not isinstance(token, str):
-        return JSONResponse(status_code=400, content={"detail": "Field 'token' must be a string"})
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Field 'token' must be a string"},
+            headers={"X-Trace-Id": trace_id},
+        )
 
     try:
         result = await register_runtime_canary_token(token)
     except ValueError as exc:
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return JSONResponse(
+            status_code=400,
+            content={"detail": str(exc)},
+            headers={"X-Trace-Id": trace_id},
+        )
+
+    latency_ms = (time.perf_counter() - t_start) * 1000.0
+    rule_id = "CANARY-002-RUNTIME-REGISTER"
+    await state.siem_logger.log_event(
+        trace_id=trace_id,
+        client_ip=client_ip,
+        user_id=tenant.user_id,
+        user_role=tenant.user_role,
+        action="ALLOW",
+        rule_id=rule_id,
+        ml_score=0.0,
+        latency_ms=latency_ms,
+    )
 
     return JSONResponse(
         status_code=201,
         content={
             "tenant_id": tenant.tenant_id,
-            "rule_id": "CANARY-001-TOKEN-EXFILTRATION",
+            "rule_id": rule_id,
+            "trace_id": trace_id,
             **result,
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+            "X-Guard-Rule-Id": rule_id,
         },
     )
 
@@ -155,23 +189,53 @@ async def add_canary_token(request: Request) -> JSONResponse:
 @app.delete("/v1/guard/canary")
 async def delete_canary_token(request: Request) -> JSONResponse:
     """Revoke a runtime-registered canary token."""
+    t_start = time.perf_counter()
+    trace_id = generate_trace_id()
+    client_ip = _extract_client_ip(request)
     tenant = authenticate_request(request)
     try:
         body = await request.json()
     except Exception:
-        return JSONResponse(status_code=400, content={"detail": "Malformed JSON payload"})
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Malformed JSON payload"},
+            headers={"X-Trace-Id": trace_id},
+        )
 
     token = body.get("token") if isinstance(body, dict) else None
     if not isinstance(token, str) or not token.strip():
-        return JSONResponse(status_code=400, content={"detail": "Field 'token' must be a non-empty string"})
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Field 'token' must be a non-empty string"},
+            headers={"X-Trace-Id": trace_id},
+        )
 
     result = await revoke_runtime_canary_token(token)
+    latency_ms = (time.perf_counter() - t_start) * 1000.0
+    rule_id = "CANARY-003-RUNTIME-REVOKE"
+    await state.siem_logger.log_event(
+        trace_id=trace_id,
+        client_ip=client_ip,
+        user_id=tenant.user_id,
+        user_role=tenant.user_role,
+        action="ALLOW",
+        rule_id=rule_id,
+        ml_score=0.0,
+        latency_ms=latency_ms,
+    )
+
     return JSONResponse(
         status_code=200,
         content={
             "tenant_id": tenant.tenant_id,
-            "rule_id": "CANARY-001-TOKEN-EXFILTRATION",
+            "rule_id": rule_id,
+            "trace_id": trace_id,
             **result,
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+            "X-Guard-Rule-Id": rule_id,
         },
     )
 
