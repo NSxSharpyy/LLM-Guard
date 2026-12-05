@@ -1,0 +1,260 @@
+{
+    "audit": "Day 27 Regex Compilation Audit",
+    "generated_at": "2026-12-05T18:01:13.485933+00:00",
+    "python_version": "3.11.9",
+    "presidio_version": "2.2.355",
+    "source_audit": {
+        "files": [
+            {
+                "file": "dlp/custom_recognizers.py",
+                "re_compile_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 20,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 21,
+                        "function": "module"
+                    }
+                ],
+                "re_compile_count": 2,
+                "regex_module_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 20,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 21,
+                        "function": "module"
+                    }
+                ],
+                "regex_module_call_count": 2,
+                "module_level_compiled_constants": [
+                    "_AADHAAR_NORMALIZATION_PATTERN",
+                    "_CONTEXT_NORMALIZATION_PATTERN"
+                ],
+                "module_level_compiled_count": 2,
+                "re_sub_calls": [],
+                "re_sub_count": 0,
+                "presidio_pattern_definitions": 8
+            },
+            {
+                "file": "dlp/pre_filter.py",
+                "re_compile_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 12,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 13,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 14,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 15,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 16,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 17,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 18,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 21,
+                        "function": "module"
+                    }
+                ],
+                "re_compile_count": 8,
+                "regex_module_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 12,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 13,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 14,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 15,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 16,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 17,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 18,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 21,
+                        "function": "module"
+                    }
+                ],
+                "regex_module_call_count": 8,
+                "module_level_compiled_constants": [
+                    "_HAS_DIGIT",
+                    "_HAS_AT_SIGN",
+                    "_HAS_AWS_PREFIX",
+                    "_HAS_JWT_PREFIX",
+                    "_HAS_KEY_SYMBOLS",
+                    "_HAS_CONNECTION_SCHEME",
+                    "_HAS_PEM_MARKER",
+                    "_HAS_AWS_SECRET_CONTEXT"
+                ],
+                "module_level_compiled_count": 8,
+                "re_sub_calls": [],
+                "re_sub_count": 0,
+                "presidio_pattern_definitions": 0
+            },
+            {
+                "file": "dlp/stream_unmasker.py",
+                "re_compile_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 10,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 11,
+                        "function": "module"
+                    }
+                ],
+                "re_compile_count": 2,
+                "regex_module_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 10,
+                        "function": "module"
+                    },
+                    {
+                        "operation": "compile",
+                        "line": 11,
+                        "function": "module"
+                    }
+                ],
+                "regex_module_call_count": 2,
+                "module_level_compiled_constants": [
+                    "COMPLETE_TAG_PATTERN",
+                    "PARTIAL_TAG_PATTERN"
+                ],
+                "module_level_compiled_count": 2,
+                "re_sub_calls": [],
+                "re_sub_count": 0,
+                "presidio_pattern_definitions": 0
+            },
+            {
+                "file": "dlp/vault.py",
+                "re_compile_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 11,
+                        "function": "module"
+                    }
+                ],
+                "re_compile_count": 1,
+                "regex_module_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 11,
+                        "function": "module"
+                    }
+                ],
+                "regex_module_call_count": 1,
+                "module_level_compiled_constants": [
+                    "PLACEHOLDER_PATTERN"
+                ],
+                "module_level_compiled_count": 1,
+                "re_sub_calls": [],
+                "re_sub_count": 0,
+                "presidio_pattern_definitions": 0
+            },
+            {
+                "file": "dlp/redis_vault.py",
+                "re_compile_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 16,
+                        "function": "module"
+                    }
+                ],
+                "re_compile_count": 1,
+                "regex_module_calls": [
+                    {
+                        "operation": "compile",
+                        "line": 16,
+                        "function": "module"
+                    }
+                ],
+                "regex_module_call_count": 1,
+                "module_level_compiled_constants": [
+                    "_ENTITY_TYPE_PATTERN"
+                ],
+                "module_level_compiled_count": 1,
+                "re_sub_calls": [],
+                "re_sub_count": 0,
+                "presidio_pattern_definitions": 0
+            }
+        ],
+        "module_level_compiled_constant_count": 14,
+        "re_sub_call_count": 0
+    },
+    "runtime_audit": {
+        "recognizer_count": 8,
+        "pattern_count": 8,
+        "first_pass_compile_calls": 8,
+        "second_pass_compile_calls": 0,
+        "first_pass_seconds": 0.005347135000192793,
+        "second_pass_seconds": 0.00013332199978322024,
+        "cache_reuse_verified": true
+    },
+    "benchmark": {
+        "iterations": 500,
+        "pattern_count": 8,
+        "compile_each_iteration_seconds": 0.04189464899991435,
+        "reuse_compiled_objects_seconds": 0.03269421799996053,
+        "compile_each_iteration_ms": 41.89464899991435,
+        "reuse_compiled_objects_ms": 32.69421799996053,
+        "note": "Python re.compile has an internal cache. The baseline measures repeated compile calls, not guaranteed physical recompilation."
+    },
+    "overall_pass": true
+}

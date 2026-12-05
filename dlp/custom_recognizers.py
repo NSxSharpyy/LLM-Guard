@@ -16,6 +16,10 @@ from presidio_analyzer import Pattern, PatternRecognizer
 
 from dlp.verhoeff import validate as verhoeff_validate
 
+# Reusable patterns for request-time normalization.
+_AADHAAR_NORMALIZATION_PATTERN = re.compile(r"[\s-]")
+_CONTEXT_NORMALIZATION_PATTERN = re.compile(r"[^a-z0-9]+")
+
 
 # ============================================================
 # 1. AADHAAR CARD RECOGNIZER
@@ -42,7 +46,7 @@ class AadhaarRecognizer(PatternRecognizer):
     def validate_result(self, pattern_text: str) -> bool:
         """Accept only numbers passing Verhoeff validation."""
 
-        digits_only = re.sub(r"[\s-]", "", pattern_text)
+        digits_only = _AADHAAR_NORMALIZATION_PATTERN.sub("", pattern_text)
 
         if len(digits_only) != 12:
             return False
@@ -135,7 +139,7 @@ class AWSSecretKeyRecognizer(PatternRecognizer):
             nearby_text = text[start:end].lower()
 
             # Normalize separators so AWS_SECRET_ACCESS_KEY is recognized.
-            normalized_context = re.sub(r"[^a-z0-9]+", " ", nearby_text)
+            normalized_context = _CONTEXT_NORMALIZATION_PATTERN.sub(" ", nearby_text)
             context_words = set(normalized_context.split())
 
             if "secret" in context_words:

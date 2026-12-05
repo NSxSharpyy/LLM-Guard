@@ -13,6 +13,8 @@ import re
 import redis
 from dlp.vault import PLACEHOLDER_PATTERN
 
+_ENTITY_TYPE_PATTERN = re.compile(r"[A-Z][A-Z_]*")
+
 
 class RedisVault:
     """Redis-backed replacement for the in-memory Vault."""
@@ -226,7 +228,7 @@ class RedisVault:
 
             if (
                not isinstance(entity_type, str)
-               or not re.fullmatch(r"[A-Z][A-Z_]*", entity_type)
+               or not _ENTITY_TYPE_PATTERN.fullmatch(entity_type)
             ):
                raise ValueError(
                    "entity_type must contain only uppercase letters and underscores"
