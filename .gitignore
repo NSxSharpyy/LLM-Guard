@@ -30,3 +30,6 @@ Thumbs.db
 !logs/
 logs/*
 !logs/zero_pii_audit_report.json
+
+# Day 29 temporary demo state (contains masked data only)
+.demo_rehearsal_state.json

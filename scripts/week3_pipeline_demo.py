@@ -31,7 +31,11 @@ def run_demo():
     multimodal_session = f"day21-multimodal-{suffix}"
     developer_session = f"day21-developer-{suffix}"
 
-    interceptor = DLPInterceptor(redis_db=14)
+    interceptor = DLPInterceptor(
+        redis_host="localhost",
+        redis_port=6380,
+        redis_db=14,
+    )
     handler = MultiModalHandler(interceptor)
 
     results = {
