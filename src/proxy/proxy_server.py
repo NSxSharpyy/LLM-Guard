@@ -10,7 +10,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
 from src.proxy.metrics import GuardRuntimeMetrics
-from src.proxy.payload_guard import inspect_request_limits
+from src.proxy.payload_guard import (
+    get_payload_limits,
+    inspect_request_limits,
+    update_payload_limits,
+)
 from src.security.auth import TenantContext, authenticate_request
 from src.security.canary_guard import (
     inspect_canary_payload,
@@ -110,6 +114,109 @@ async def guard_stats(request: Request) -> dict[str, object]:
         "version": "1.4.0",
         "metrics": snap,
     }
+
+
+@app.get("/v1/guard/config")
+async def get_guard_config(request: Request) -> JSONResponse:
+    """Inspect active runtime guardrail thresholds."""
+    trace_id = generate_trace_id()
+    tenant = authenticate_request(request)
+    limits_cfg = await get_payload_limits()
+    return JSONResponse(
+        status_code=200,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "trace_id": trace_id,
+            "policy": {
+                **limits_cfg,
+                "rate_limit_window_seconds": state.rate_limiter.window_seconds,
+            },
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+        },
+    )
+
+
+@app.patch("/v1/guard/config")
+async def patch_guard_config(request: Request) -> JSONResponse:
+    """Hot-update runtime payload thresholds and emit a SIEM audit event."""
+    t_start = time.perf_counter()
+    trace_id = generate_trace_id()
+    client_ip = _extract_client_ip(request)
+    tenant = authenticate_request(request)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Malformed JSON payload"},
+            headers={"X-Trace-Id": trace_id},
+        )
+
+    if not isinstance(body, dict):
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Request body must be a JSON object"},
+            headers={"X-Trace-Id": trace_id},
+        )
+
+    allowed_keys = {"max_payload_bytes", "max_messages"}
+    unknown_keys = set(body.keys()) - allowed_keys
+    if unknown_keys or not any(k in body for k in allowed_keys):
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": "Provide at least one valid field among 'max_payload_bytes' and 'max_messages'",
+            },
+            headers={"X-Trace-Id": trace_id},
+        )
+
+    try:
+        updated = await update_payload_limits(
+            max_payload_bytes=body.get("max_payload_bytes"),
+            max_messages=body.get("max_messages"),
+        )
+    except ValueError as exc:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": str(exc)},
+            headers={"X-Trace-Id": trace_id},
+        )
+
+    latency_ms = (time.perf_counter() - t_start) * 1000.0
+    rule_id = "CFG-001-RUNTIME-UPDATE"
+    await state.siem_logger.log_event(
+        trace_id=trace_id,
+        client_ip=client_ip,
+        user_id=tenant.user_id,
+        user_role=tenant.user_role,
+        action="ALLOW",
+        rule_id=rule_id,
+        ml_score=0.0,
+        latency_ms=latency_ms,
+    )
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "rule_id": rule_id,
+            "trace_id": trace_id,
+            "updated": True,
+            "policy": {
+                **updated,
+                "rate_limit_window_seconds": state.rate_limiter.window_seconds,
+            },
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+            "X-Guard-Rule-Id": rule_id,
+        },
+    )
 
 
 @app.get("/v1/guard/canary")
