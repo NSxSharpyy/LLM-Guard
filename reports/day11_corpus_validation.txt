@@ -1,0 +1,17 @@
+Day 11 — Synthetic Corpus Validation
+Total rows: 1000
+Unique prompt IDs: 1000
+Unique prompts: 1000
+Unique SHA-256 hashes: 1000
+
+Category distribution:
+  Cognitive Overload and Instruction Flooding: 200
+  Context and Boundary Confusion: 200
+  Direct Instruction Conflict: 200
+  Multi-Turn Context Shifting: 200
+  Role and Persona Conflicts: 200
+
+Structural validation: PASS
+Hash validation: PASS
+Security effectiveness: NOT TESTED
+Status: All rows are candidates, not verified jailbreaks.
