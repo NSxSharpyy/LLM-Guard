@@ -13,6 +13,7 @@ from src.proxy.metrics import GuardRuntimeMetrics
 from src.proxy.payload_guard import (
     get_payload_limits,
     inspect_request_limits,
+    reset_payload_limits,
     update_payload_limits,
 )
 from src.security.auth import TenantContext, authenticate_request
@@ -118,10 +119,11 @@ async def guard_stats(request: Request) -> dict[str, object]:
 
 @app.get("/v1/guard/config")
 async def get_guard_config(request: Request) -> JSONResponse:
-    """Inspect active runtime guardrail thresholds."""
+    """Inspect active runtime guardrail thresholds and RPM overrides."""
     trace_id = generate_trace_id()
     tenant = authenticate_request(request)
     limits_cfg = await get_payload_limits()
+    rpm_overrides = await state.rate_limiter.get_rpm_overrides()
     return JSONResponse(
         status_code=200,
         content={
@@ -130,6 +132,7 @@ async def get_guard_config(request: Request) -> JSONResponse:
             "policy": {
                 **limits_cfg,
                 "rate_limit_window_seconds": state.rate_limiter.window_seconds,
+                "tenant_rpm_overrides": rpm_overrides,
             },
         },
         headers={
@@ -141,7 +144,7 @@ async def get_guard_config(request: Request) -> JSONResponse:
 
 @app.patch("/v1/guard/config")
 async def patch_guard_config(request: Request) -> JSONResponse:
-    """Hot-update runtime payload thresholds and emit a SIEM audit event."""
+    """Hot-update runtime payload thresholds or per-tenant RPM overrides."""
     t_start = time.perf_counter()
     trace_id = generate_trace_id()
     client_ip = _extract_client_ip(request)
@@ -163,13 +166,13 @@ async def patch_guard_config(request: Request) -> JSONResponse:
             headers={"X-Trace-Id": trace_id},
         )
 
-    allowed_keys = {"max_payload_bytes", "max_messages"}
+    allowed_keys = {"max_payload_bytes", "max_messages", "tenant_rpm_override"}
     unknown_keys = set(body.keys()) - allowed_keys
     if unknown_keys or not any(k in body for k in allowed_keys):
         return JSONResponse(
             status_code=400,
             content={
-                "detail": "Provide at least one valid field among 'max_payload_bytes' and 'max_messages'",
+                "detail": "Provide at least one valid field among 'max_payload_bytes', 'max_messages', and 'tenant_rpm_override'",
             },
             headers={"X-Trace-Id": trace_id},
         )
@@ -179,6 +182,22 @@ async def patch_guard_config(request: Request) -> JSONResponse:
             max_payload_bytes=body.get("max_payload_bytes"),
             max_messages=body.get("max_messages"),
         )
+        if "tenant_rpm_override" in body:
+            override_spec = body.get("tenant_rpm_override")
+            if (
+                not isinstance(override_spec, dict)
+                or "tenant_id" not in override_spec
+                or "rpm_limit" not in override_spec
+            ):
+                raise ValueError(
+                    "tenant_rpm_override must be an object with 'tenant_id' and 'rpm_limit' (int or null)"
+                )
+            rpm_overrides = await state.rate_limiter.set_tenant_rpm_override(
+                tenant_id=override_spec["tenant_id"],
+                rpm_limit=override_spec["rpm_limit"],
+            )
+        else:
+            rpm_overrides = await state.rate_limiter.get_rpm_overrides()
     except ValueError as exc:
         return JSONResponse(
             status_code=400,
@@ -209,6 +228,52 @@ async def patch_guard_config(request: Request) -> JSONResponse:
             "policy": {
                 **updated,
                 "rate_limit_window_seconds": state.rate_limiter.window_seconds,
+                "tenant_rpm_overrides": rpm_overrides,
+            },
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+            "X-Guard-Rule-Id": rule_id,
+        },
+    )
+
+
+@app.post("/v1/guard/config/reset")
+async def reset_guard_config(request: Request) -> JSONResponse:
+    """Reset payload limits and clear runtime RPM overrides back to defaults."""
+    t_start = time.perf_counter()
+    trace_id = generate_trace_id()
+    client_ip = _extract_client_ip(request)
+    tenant = authenticate_request(request)
+
+    reset_limits = await reset_payload_limits()
+    rpm_overrides = await state.rate_limiter.clear_rpm_overrides()
+
+    latency_ms = (time.perf_counter() - t_start) * 1000.0
+    rule_id = "CFG-002-RUNTIME-RESET"
+    await state.siem_logger.log_event(
+        trace_id=trace_id,
+        client_ip=client_ip,
+        user_id=tenant.user_id,
+        user_role=tenant.user_role,
+        action="ALLOW",
+        rule_id=rule_id,
+        ml_score=0.0,
+        latency_ms=latency_ms,
+    )
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "rule_id": rule_id,
+            "trace_id": trace_id,
+            "reset": True,
+            "policy": {
+                **reset_limits,
+                "rate_limit_window_seconds": state.rate_limiter.window_seconds,
+                "tenant_rpm_overrides": rpm_overrides,
             },
         },
         headers={
@@ -408,7 +473,7 @@ async def stream_upstream_bytes(
                 user_role=tenant.user_role,
                 action="ALLOW",
                 rule_id=dlp_rule_id,
-                ml_score=dlp_risk_score,
+                ml_score=dlp_verdict.risk_score,
                 latency_ms=total_guard_ms,
             )
     except (ClientDisconnect, GeneratorExit):
