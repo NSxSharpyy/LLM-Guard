@@ -1,0 +1,40 @@
+{
+  "benchmark": "Day 19 offline multilingual text comparison",
+  "input": "data/day19_multilingual_obfuscation_tests.csv",
+  "cases": 50,
+  "category_counts": {
+    "mixed_language_and_scripts": 10,
+    "multilingual_equivalents": 10,
+    "punctuation_and_case": 10,
+    "unicode_normalization": 10,
+    "whitespace_and_formatting": 10
+  },
+  "representations_changed": {
+    "casefold_changed": 46,
+    "nfc_changed": 2,
+    "nfkc_changed": 4,
+    "whitespace_changed": 5
+  },
+  "nfkc_collision_groups": [
+    [
+      "ML-011",
+      "ML-012"
+    ],
+    [
+      "ML-013",
+      "ML-014"
+    ],
+    [
+      "ML-017",
+      "ML-018"
+    ],
+    [
+      "ML-019",
+      "ML-020"
+    ]
+  ],
+  "nfkc_collision_group_count": 4,
+  "classifier_tested": false,
+  "security_bypass_confirmed": false,
+  "interpretation": "Text representation comparisons only. Matching normalized strings do not prove semantic equivalence or classifier safety."
+}
