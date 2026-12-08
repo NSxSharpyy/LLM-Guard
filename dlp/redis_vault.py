@@ -312,6 +312,7 @@ class RedisVault:
         session_mapping = self.get_mapping(session_id)
 
         def replace_placeholder(match):
+            """Restore a matched placeholder when its mapping exists."""
             placeholder = match.group(0)
             return session_mapping.get(placeholder, placeholder)
 
@@ -327,6 +328,7 @@ class RedisVault:
 
         try:
             def reject_non_standard_constant(value):
+                """Reject non-standard constants that are invalid in JSON."""
                 raise ValueError(f"Invalid JSON constant: {value}")
 
             data = json.loads(
@@ -339,6 +341,7 @@ class RedisVault:
         session_mapping = self.get_mapping(session_id)
 
         def restore(value):
+            """Recursively restore placeholders in JSON string values."""
             if isinstance(value, str):
                 return PLACEHOLDER_PATTERN.sub(
                     lambda match: session_mapping.get(

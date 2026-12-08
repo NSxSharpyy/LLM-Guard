@@ -1,247 +1,327 @@
 # LLM-Guard DLP
 
-**A Data Loss Prevention system for detecting and protecting sensitive information in Large Language Model (LLM) workflows.**
+A Python-based Data Loss Prevention (DLP) module designed to protect sensitive information before it reaches Large Language Models (LLMs).
 
-## Project Overview
+LLM-Guard DLP detects personally identifiable information (PII) and sensitive secrets, replaces them with semantic placeholders, and restores authorized values after the LLM response returns.
 
-LLM-Guard DLP identifies sensitive information before it is exposed to Large Language Models or external services.
+The project demonstrates how a DLP layer can be integrated between an application and an LLM provider.
 
-The project uses Microsoft Presidio, custom recognizers, deterministic semantic placeholders, and session-scoped reversible vaults to protect sensitive information while preserving the context of LLM prompts and responses.
+## 1. Project Overview
 
-The system supports both in-memory and Redis-backed vault storage.
+When users send prompts to an LLM, those prompts may contain sensitive information such as email addresses, phone numbers, financial identifiers, credentials, or internal infrastructure details.
 
-## Current Implementation — Days 1-13
+Sending these values directly to an external LLM can create privacy and security risks.
 
-### Day 1 – Environment Setup and PII Detection
-- Microsoft Presidio integration.
-- spaCy English NLP model.
-- Initial PII detection and validation.
+LLM-Guard DLP introduces an interception layer:
 
-### Day 2 – PII Redaction
-- Sensitive entity detection.
-- Baseline redaction pipeline.
-- Regression testing.
+1. The application submits a user prompt.
+2. The DLP engine detects sensitive entities.
+3. Sensitive values are replaced with semantic placeholders.
+4. Only the masked prompt is sent upstream.
+5. The LLM returns a response containing placeholders.
+6. The DLP vault restores the original values for the client.
+7. Session data is cleaned up when the conversation ends.
 
-### Day 3 – Custom Recognizers
-- Aadhaar card detection with Verhoeff checksum validation.
-- PAN card detection.
-- AWS access key detection.
-- AWS secret key detection.
-- JWT token detection.
-- Custom recognizer integration.
+**Important:** This project is a security prototype and integration module. It is not a guarantee that every possible sensitive value will be detected or that all data-processing risks are eliminated.
 
-### Day 4 – Deterministic Placeholder Masking
-- Semantic placeholders such as `<EMAIL_1>` and `<PHONE_1>`.
-- Repeated sensitive values reuse their placeholders within a masking operation.
-- Independent numbering for different entity types.
-- Overlap resolution.
+## 2. Key Features
 
-### Day 5 – Session-Scoped Reversible Vault
-- In-memory placeholder-to-original-value storage.
-- Independent mappings for each session.
-- Thread-safe storage and retrieval.
-- Reversible text restoration.
-- Session cleanup.
-- Cross-session isolation.
+### Detection and masking
+- Built-in Presidio detection for email addresses, phone numbers, credit cards, and US Social Security numbers.
+- Custom recognizers for Aadhaar, PAN, AWS access keys and secrets, JWTs, internal IPv4 addresses, database connection strings, and private keys.
+- Semantic placeholders such as `<EMAIL_1>` and `<AWS_KEY_1>`.
+- Pre-filtering to reduce unnecessary analysis of clean text.
 
-### Day 6 – DLPInterceptor
-- Single public entry point for the DLP module.
-- Integration of DLPEngine, PlaceholderManager, and Vault.
-- Session-level placeholder numbering across multiple calls.
-- Reuse of placeholders for previously detected values.
-- Protection against placeholder collisions.
-- Original-value metadata removed from returned detection results.
-- Session isolation and cleanup.
+### Reversible session vault
+- Redis-backed placeholder storage.
+- Session-scoped placeholder allocation.
+- Atomic Redis allocation using Lua scripts.
+- Configurable mapping TTL.
+- HMAC-based lookup-key handling.
+- Bounded process-local LRU fallback when Redis becomes unavailable.
 
-### Day 8 – Regex Pre-filter and Latency Profiling
-- Regex-based pre-filter for identifying prompts that may contain sensitive information.
-- Fast-path handling for prompts that do not match configured sensitive-information patterns.
-- Integration with the DLP processing workflow.
-- Baseline latency profiling across different prompt scenarios.
-- Performance measurement using mean, median, minimum, and maximum execution times.
+### Security and policy controls
+- Role-based masking policies.
+- Fail-closed handling for unknown roles.
+- Output response scanning for unexpected sensitive values.
+- Privacy-safe, count-only telemetry.
+- Session isolation and explicit cleanup.
 
-### Day 9 – Redis-Backed Session-Scoped Reversible Vault
-- Redis-backed placeholder-to-original-value storage.
-- Independent mappings for each session.
-- Configurable mapping expiration using TTL.
-- Automatic expiration of stored mappings.
-- Session-specific mapping retrieval.
-- Reversible text restoration.
-- Session cleanup and existence checking.
-- Session counting.
-- Placeholder and original-value input validation.
-- Redis connectivity verification.
-- Dedicated Redis integration tests.
+### Structured and multimodal processing
+- JSON-aware placeholder restoration.
+- Streaming response restoration.
+- Multimodal input processing for text and previously extracted attachment content.
+- Shared session mappings across main text and attachment text.
 
-### Day 10 – Unicode and Detection Improvements
-- Improved handling of Unicode text during sensitive-information detection.
-- Added regression tests for Unicode-related detection scenarios.
-- Validated compatibility with the existing redaction pipeline.
+### Performance and operational validation
+- Redis memory and TTL simulation.
+- Throughput benchmarking.
+- Precompiled regular-expression audit.
+- Docker layer-caching optimization.
+- Cold-boot smoke testing.
+- Automated demo rehearsal.
 
-### Day 11 – Unicode Processing and Validation
-- Improved Unicode-aware processing.
-- Added additional regression coverage for Unicode edge cases.
-- Validated compatibility with existing recognizers and placeholder handling.
+## 3. Architecture
 
-### Day 12 – Streaming Response Unmasking
-- Implemented a streaming unmasking engine.
-- Added ring-buffer handling for incomplete placeholder fragments.
-- Handles placeholders split across multiple response chunks.
-- Buffers incomplete placeholder tags until they can be safely processed.
-- Prevents incomplete placeholder fragments from being released to clients.
-- Supports session-scoped restoration through the vault.
+```text
+                 Application
+                      |
+                      v
+              DLPInterceptor
+                      |
+                      v
+                 DLPEngine
+                      |
+             Entity Detection
+                      |
+                      v
+               Masking Policy
+                      |
+                      v
+             Placeholder Manager
+                      |
+                      v
+                ResilientVault
+                 /          \
+                /            \
+               v              v
+          RedisVault       LocalLRUCache
+          (Primary)        (Fallback)
+               |
+               v
+         Masked Prompt
+               |
+               v
+             LLM API
+               |
+               v
+         LLM Response
+               |
+               v
+        Placeholder Restore
+               |
+               v
+          Output Scanner
+               |
+               v
+          Application
+```
 
-### Day 13 – Zero-PII Audit and Cross-Worker Placeholder Allocation
-- Removed process-local session mapping storage from DLPInterceptor.
-- Implemented shared placeholder allocation through Redis.
-- Added atomic Redis Lua-based placeholder allocation.
-- Added HMAC-SHA256-based reverse-lookup key generation.
-- Prevented placeholder collisions between independent workers.
-- Added indexed Redis key tracking for session cleanup.
-- Implemented atomic session cleanup using Redis Lua.
-- Added regression tests for cross-worker allocation and cleanup.
-- Improved AWS secret and JWT/JWE recognizer coverage.
+Redis is the primary storage backend. When Redis operations fail with Redis connection errors, the vault uses a bounded local in-memory cache.
 
-## Technology Stack
+Local fallback mappings are process-specific and are not automatically migrated to Redis when connectivity returns.
+
+## 4. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Language | Python 3.11 |
+| PII detection | Microsoft Presidio |
+| NLP | spaCy |
+| Storage | Redis 7 |
+| Containerization | Docker and Docker Compose |
+| API integration | Flask |
+| HTTP client | Requests |
+| Testing | Pytest |
+| Regex validation | Python `re` |
+
+### Dependencies
+
+See `requirements.txt` for pinned dependencies.
+
+## 5. Project Structure
+
+```text
+llm-guard-dlp/
+│
+├── dlp/
+│   ├── __init__.py
+│   ├── custom_recognizers.py
+│   ├── dlp_engine.py
+│   ├── interceptor.py
+│   ├── local_lru_cache.py
+│   ├── masking_policy.py
+│   ├── multimodal_handler.py
+│   ├── output_scanner.py
+│   ├── placeholder_manager.py
+│   ├── pre_filter.py
+│   ├── redis_vault.py
+│   ├── resilient_vault.py
+│   ├── stream_unmasker.py
+│   ├── telemetry.py
+│   ├── vault.py
+│   └── verhoeff.py
+│
+├── docs/
+│   ├── DLP_Technical_Specification.md
+│   ├── integration-guide.md
+│   ├── entity-catalog.md
+│   ├── demo_runbook.md
+│   └── day-specific reports and contracts
+│
+├── examples/
+│   └── usage_example.py
+│
+├── mock_integration/
+│   ├── mock_llm_server.py
+│   └── mock_proxy_server.py
+│
+├── reports/
+├── scripts/
+├── tests/
+├── data/
+├── logs/
+│
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+├── .dockerignore
+├── .gitignore
+└── README.md
+```
+
+## 6. Installation
+
+### Prerequisites
 
 - Python 3.11
-- Microsoft Presidio Analyzer 2.2.355
-- Microsoft Presidio Anonymizer 2.2.355
-- spaCy 3.7.5
-- pytest 8.3.2
-- Redis 5.0.8
-- Redis Server
+- Git
+- Docker Engine
+- Docker Compose plugin
 
-## Installation
-
-Clone the repository:
+### Clone the repository
 
 ```bash
 git clone -b dlp-engine https://github.com/NSxSharpyy/LLM-Guard.git llm-guard-dlp
 cd llm-guard-dlp
 ```
 
-Create and activate a virtual environment:
+### Create a virtual environment
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
 ```
 
-Install dependencies:
+### Install dependencies
 
 ```bash
+pip install --upgrade pip
 pip install -r requirements.txt
-```
-
-Download the English spaCy model:
-
-```bash
 python -m spacy download en_core_web_sm
 ```
 
-### Redis Server Setup
+### Configure the HMAC secret
 
-Install Redis Server on Kali Linux or Debian-based systems:
-
-```bash
-sudo apt update
-sudo apt install redis-server
-```
-
-Start the Redis service:
+Generate a development secret:
 
 ```bash
-sudo systemctl enable --now redis-server
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Verify Redis availability:
+Create a local `.env` file and set:
+
+```dotenv
+DLP_HMAC_SECRET=YOUR_GENERATED_SECRET
+```
+
+Keep `.env` private. Do not commit it or display the secret in logs.
+
+All application instances sharing the same Redis-backed mappings must use the same HMAC secret. Changing the secret can make existing reverse lookup keys inaccessible.
 
 ```bash
-redis-cli ping
+set -a
+source .env
+set +a
 ```
 
-Expected output:
+## 7. Starting the Docker Environment
+
+The Docker Compose stack contains three services:
+
+| Service | Purpose | Host port |
+|---|---|---:|
+| `redis-day18` | Redis session storage | 6380 |
+| `mock-llm` | Simulated upstream LLM | 6002 |
+| `mock-proxy` | DLP-enabled proxy | 6001 |
+
+The DLP interceptor runs inside the mock proxy; it is not a separate service.
+
+Start the services:
+
+```bash
+docker compose up -d --build
+```
+
+Check their status:
+
+```bash
+docker compose ps
+```
+
+Verify Redis:
+
+```bash
+docker exec llm-guard-redis-day18 redis-cli ping
+```
+
+Expected:
 
 ```text
 PONG
 ```
 
-### HMAC Secret Configuration
-
-The Redis-backed DLPInterceptor requires a shared HMAC secret
-for cross-worker placeholder allocation.
-
-Configure the secret before starting the application:
+Verify the proxy health endpoint:
 
 ```bash
-export DLP_HMAC_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+curl http://127.0.0.1:6001/health
 ```
 
-Verify that the variable is configured without displaying its value:
+Verify the mock LLM health endpoint:
 
 ```bash
-python -c 'import os; print("HMAC configured:", bool(os.getenv("DLP_HMAC_SECRET")))'
+curl http://127.0.0.1:6002/health
 ```
 
-Important:
-- All application workers must use the same HMAC secret.
-- Generate the secret once and store it securely.
-- Do not generate a different secret for each worker.
-- Use a secrets manager in production.
-- Never commit the secret to Git or expose it in logs.
-- Configure the same secret whenever the application restarts.
-- Do not regenerate the secret during application restarts.
-- Changing the secret can prevent existing reverse-lookup keys from being found.
-- Secret rotation should be performed using a planned migration procedure.
+The Compose configuration binds the services to localhost.
 
-## Setup Verification
+**Redis configuration:** Redis uses port 6379 inside the Docker network and port 6380 on the host. It is configured with a 256 MiB memory limit, `volatile-lru` eviction policy, and append-only persistence.
 
-```bash
-python scripts/verify_setup.py
-```
+Do not remove the persistent Redis volume when stopping the environment.
 
-## Running Tests
+## 8. Basic Usage
 
-Run the complete regression suite:
-
-```bash
-python -m pytest -v
-```
-
-Run Day 9 Redis Vault tests independently:
-
-```bash
-python -m pytest tests/test_day9_redis_vault.py -v
-```
-
-Compile the project:
-
-```bash
-python -m compileall -q dlp tests examples
-```
-
-## Basic Usage
-
-The public DLPInterceptor interface supports masking and reversible restoration:
+The public package entry point is:
 
 ```python
 from dlp import DLPInterceptor
+```
 
-dlp = DLPInterceptor()
-session_id = "conversation-123"
+When using the Docker Compose Redis service from a host-side Python application:
+
+```python
+import secrets
+from dlp import DLPInterceptor
+
+dlp = DLPInterceptor(redis_port=6380)
+session_id = secrets.token_urlsafe(32)
+
+user_prompt = "Please contact john.doe@company.com."
 
 try:
+    # Mask sensitive information.
     masked_prompt, entities = dlp.redact(
-        "Contact john@example.com",
+        user_prompt,
         session_id
     )
 
-    # Only masked_prompt should be sent to the LLM.
     print("Masked prompt:", masked_prompt)
 
+    # Send only masked_prompt to your LLM provider.
+    # Replace this simulated response with your LLM client.
     llm_response = "Please contact <EMAIL_1>."
 
+    # Restore original values.
     final_response = dlp.unmask(
         llm_response,
         session_id
@@ -250,175 +330,231 @@ try:
     print("Final response:", final_response)
 
 finally:
+    # Remove session mappings.
     dlp.end_session(session_id)
 ```
 
-### RedisVault Usage
+The same session ID must be used for redaction and restoration.
 
-RedisVault provides Redis-backed storage as an alternative to the in-memory Vault.
+For a complete integration example, see `examples/usage_example.py` and `docs/integration-guide.md`.
 
-```python
-from dlp.redis_vault import RedisVault
+## 9. Public API
 
-vault = RedisVault(
-    host="localhost",
-    port=6379,
-    db=0,
-    ttl_seconds=900
-)
+The supported public interface is `DLPInterceptor`.
 
-session_id = "conversation-123"
+| Method | Purpose |
+|---|---|
+| `redact(text, session_id, role=None)` | Detect and mask sensitive information |
+| `unmask(text, session_id)` | Restore placeholders in ordinary text |
+| `unmask_json(masked_json, session_id)` | Restore placeholders in structured JSON |
+| `scan_output(final_response, session_id)` | Detect unexpected sensitive values |
+| `end_session(session_id)` | Clear session mappings |
+| `active_session_count()` | Return the active session count |
+| `has_session(session_id)` | Check whether a session exists |
+| `is_vault_healthy()` | Check vault availability |
+| `is_vault_degraded()` | Check whether local fallback is active |
 
-if vault.ping():
-    vault.store(session_id, {
-        "<EMAIL_1>": "john@example.com"
-    })
+Additional internal modules provide multimodal handling, streaming restoration, telemetry, and entity recognition.
 
-    masked_text = "Contact <EMAIL_1>"
+See `docs/integration-guide.md` for detailed integration guidance.
 
-    restored_text = vault.unmask_text(
-        masked_text,
-        session_id
-    )
+## 10. Role-Based Masking
 
-    print(restored_text)
+The masking policy controls which entity types can remain unmasked.
 
-    vault.clear_session(session_id)
+| Role | Entities allowed to remain visible |
+|---|---|
+| Finance | CREDIT_CARD, US_SSN |
+| Developer | AWS_ACCESS_KEY, AWS_SECRET_KEY, JWT_TOKEN, DB_CONNECTION_STRING, PRIVATE_KEY, INTERNAL_IPV4 |
+| General | None |
+
+Missing and unknown roles fail closed and use the General policy.
+
+The role supplied to the masking policy is an application input. The current implementation does not authenticate users or independently establish trusted roles. Production applications must resolve roles through a trusted authentication and authorization layer.
+
+## 11. JSON, Streaming, and Multimodal Support
+
+### JSON restoration
+
+Use `unmask_json()` for complete structured JSON documents.
+
+It parses the document, restores placeholders in string values, and serializes valid JSON again.
+
+Unknown placeholders are preserved. Non-standard JSON constants are rejected.
+
+JSON object keys are not restored.
+
+### Streaming restoration
+
+`StreamUnmasker` supports ordinary text and JSON mode.
+
+JSON mode buffers the complete document until `flush()` is called. It does not incrementally restore individual JSON fields.
+
+### Multimodal input
+
+`MultiModalHandler` accepts main text and attachment metadata containing previously extracted text.
+
+The main text and extracted attachment text are processed through the same DLP interceptor and session.
+
+Attachment metadata such as filenames and MIME types is preserved but is not automatically scanned. Callers must not assume that metadata is sanitized.
+
+## 12. Output Scanning and Telemetry
+
+### Output scanning
+
+`scan_output()` checks final responses for detected sensitive values that are not already associated with the current session's vault mappings.
+
+The scanner returns a clean status and findings containing entity types, shortened value samples, and confidence scores.
+
+Output scanning is opt-in. It does not automatically block, modify, or redact the response. The application must decide how to handle findings.
+
+### Telemetry
+
+The telemetry module provides count-based records containing entity totals, masking counts, and entity-type counts.
+
+It excludes original sensitive values, placeholders, offsets, and confidence scores.
+
+Session identifiers should be random and pseudonymous. Format validation alone does not guarantee anonymity.
+
+## 13. Security Considerations and Limitations
+
+This project demonstrates a DLP integration pattern, not a complete production security boundary.
+
+Important limitations:
+
+1. **Detection limitations:** Recognizers may miss sensitive values or produce false positives. Custom recognizers and validation rules cannot guarantee detection of every format.
+2. **Redis storage:** Original sensitive values are stored in Redis mapping records so they can be restored later.
+3. **HMAC limitation:** HMAC-based lookup-key handling does not encrypt the original values stored in Redis.
+4. **Redis security:** Production deployments require appropriate Redis authentication, network restrictions, TLS where applicable, encryption-at-rest controls, backup protection, and secrets management.
+5. **Local fallback:** The fallback cache is process-local, bounded by session count, and has no automatic TTL. Process termination or LRU eviction can destroy mappings.
+6. **Fallback synchronization:** Local fallback mappings are not automatically migrated to Redis when connectivity returns.
+7. **Session security:** Session IDs must be unpredictable and protected. Session validation does not replace authentication or authorization.
+8. **Role security:** Roles must be obtained from a trusted application identity layer.
+9. **Output scanning:** Scanning is opt-in and does not itself block or alter a response.
+10. **Multimodal metadata:** Attachment filenames and metadata are not automatically scanned.
+11. **Placeholder integrity:** Restoration requires the LLM response to preserve the exact placeholder syntax.
+12. **Streaming JSON:** JSON mode buffers the full document until flush.
+
+Do not describe this implementation as providing complete zero-PII storage. The Day 13 and subsequent upstream audits verify that the tested masked payloads did not expose raw sensitive values to the local mock LLM. They do not prove that original sensitive values are never stored inside the system.
+
+## 14. Testing and Validation
+
+Activate the virtual environment and configure the required environment variables.
+
+Run the complete test suite:
+
+```bash
+python -m pytest -v
 ```
 
-The default mapping TTL is 900 seconds (15 minutes). It can be configured when creating the RedisVault instance.
+Compile the source and tests:
 
-**RedisVault compatibility note:**
+```bash
+python -m compileall -q dlp tests scripts
+```
 
-- `store()` is retained for backward compatibility and legacy mapping-storage workflows.
-- `DLPInterceptor` uses `allocate_placeholders()` for atomic, cross-worker placeholder allocation.
-- Do not mix `store()` and `allocate_placeholders()` within the same session. They do not share synchronized placeholder counters and reverse mappings, which can cause placeholder collisions.
-- Use one allocation method consistently for each session.
+Check whitespace errors:
 
-See [docs/integration-guide.md](docs/integration-guide.md) for the complete integration workflow and security considerations.
+```bash
+git diff --check
+```
 
-## Project Structure
+Run the usage example:
+
+```bash
+python examples/usage_example.py
+```
+
+Run the demo rehearsal:
+
+```bash
+python scripts/demo_rehearsal.py
+```
+
+Run the cold-boot smoke test when the Docker environment and required configuration are available:
+
+```bash
+python scripts/cold_boot_smoke_test.py
+```
+
+Run the regex compilation audit:
+
+```bash
+python scripts/regex_compilation_audit.py
+```
+
+For detailed procedures and results, see the reports under `docs/` and `reports/`.
+
+## 15. Demonstration
+
+The project includes a local mock integration with a simulated LLM.
+
+Start the environment:
+
+```bash
+docker compose up -d
+```
+
+Follow the five-minute presentation procedure in:
 
 ```text
-llm-guard-dlp/
-├── dlp/
-│   ├── __init__.py
-│   ├── custom_recognizers.py
-│   ├── dlp_engine.py
-│   ├── interceptor.py
-│   ├── placeholder_manager.py
-│   ├── pre_filter.py
-│   ├── redis_vault.py
-│   ├── vault.py
-│   └── verhoeff.py
-├── docs/
-│   ├── day2-baseline-redaction.md
-│   ├── day8-latency-report.md
-│   ├── entity-catalog.md
-│   └── integration-guide.md
-├── examples/
-│   └── usage_example.py
-├── scripts/
-│   ├── distributed_retrieval_demo.py
-│   ├── profile_latency.py
-│   └── verify_setup.py
-├── tests/
-│   ├── test_day1_setup.py
-│   ├── test_day2_redaction.py
-│   ├── test_day3_custom_recognizers.py
-│   ├── test_day4_placeholders.py
-│   ├── test_day5_vault.py
-│   ├── test_day6_interceptor.py
-│   └── test_day9_redis_vault.py
-├── requirements.txt
-├── README.md
-└── .gitignore
+docs/demo_runbook.md
 ```
 
-## Security and Retention Considerations
+The demo illustrates:
 
-- Sensitive values are replaced with semantic placeholders before being forwarded to an LLM.
-- The in-memory Vault provides session-scoped, thread-safe mapping storage.
-- RedisVault provides shared Redis-backed mapping storage.
-- DLPInterceptor uses Redis-backed placeholder allocation to maintain consistent placeholder numbering across independent workers.
-- Redis Lua scripts provide atomic placeholder allocation and indexed session cleanup.
-- HMAC-SHA256 generates reverse-lookup key identifiers without exposing original values in Redis key names.
-- All application workers must use the same securely configured DLP_HMAC_SECRET.
-- Redis mappings expire according to their configured TTL.
-- Session mappings can be explicitly removed using session cleanup.
-- Session IDs must be securely generated and protected by the integrating application.
-- The vault does not independently authenticate users.
+- Sensitive prompt detection.
+- Placeholder masking before upstream transmission.
+- Restoration for the client.
+- Session cleanup.
+- Security audit execution.
 
-### Important PII Storage Limitation
+The mock LLM is local and deterministic. The demonstration does not contact an external LLM provider.
 
-The current implementation does not provide complete zero-PII storage.
+## 16. Project Documentation
 
-Although HMAC protects reverse-lookup key names, original sensitive values are still stored in Redis mapping values in plaintext.
+| Document | Purpose |
+|---|---|
+| `docs/DLP_Technical_Specification.md` | Complete technical design |
+| `docs/integration-guide.md` | Application integration instructions |
+| `docs/entity-catalog.md` | Supported entity categories |
+| `docs/demo_runbook.md` | Live demonstration procedure |
+| `docs/day14-mid-project-audit.md` | Mid-project performance and security audit |
+| `docs/day17-rbac-contract.md` | Role-based masking policy |
+| `docs/day18-redis-memory-report.md` | Redis memory and TTL analysis |
+| `docs/day19-json-integrity-findings.md` | JSON restoration validation |
+| `docs/day20-multimodal-contract.md` | Multimodal input contract |
+| `docs/day22-telemetry-contract.md` | Telemetry privacy contract |
+| `docs/day23-throughput-report.md` | Throughput benchmark |
+| `docs/day24-resilient-vault.md` | Redis-first fallback design |
+| `docs/day25-docker-optimization.md` | Docker layer optimization |
+| `docs/day26-cold-boot-report.md` | Cold-boot validation |
+| `docs/day27-regex-audit-findings.md` | Regex compilation audit |
+| `docs/owasp-llm-top10-mapping.md` | OWASP LLM Top 10 (2026) risk coverage and limitations |
 
-Therefore:
-- HMAC does not encrypt Redis mapping values.
-- Redis access must be restricted to trusted application components.
-- Production deployments should evaluate Redis TLS, authentication, encryption at rest, backups, and persistence settings.
-- Redis credentials and HMAC secrets must be protected.
-- Sensitive values and detection metadata must not be forwarded to external LLM services.
-- Additional security work is required before claiming complete zero-PII protection.
+Additional daily reports, test modules, and scripts document the development process.
 
+## 17. Project Status
 
-## Development Roadmap
+The 30-day development roadmap covers:
 
-### Completed
-- Environment setup and PII detection.
-- Baseline PII redaction.
-- Custom sensitive-information recognizers.
-- Deterministic semantic placeholder masking.
-- Session-scoped reversible in-memory vault.
-- DLPInterceptor public interface.
-- Regex pre-filter and baseline latency profiling.
-- Redis-backed session-scoped reversible vault.
-- Configurable mapping TTL and automatic expiration.
-- Redis integration and regression testing.
-- Unicode processing and regression validation.
-- Streaming response unmasking.
-- Cross-worker placeholder allocation.
-- HMAC-based reverse-lookup key generation.
-- Atomic Redis session cleanup.
-- Cross-worker collision regression testing.
-- JWT/JWE detection regression testing.
+- Project planning and environment setup.
+- PII detection and masking.
+- Session-based placeholder restoration.
+- Redis integration and atomic allocation.
+- Role-based masking.
+- Output response scanning.
+- JSON and multimodal processing.
+- Telemetry privacy.
+- Resilient storage.
+- Docker optimization.
+- Cold-boot validation.
+- Regex compilation auditing.
+- Technical documentation and demo rehearsal.
+- Final code review and sign-off.
 
-### Upcoming
-- Further LLM prompt inspection and integration.
-- Sensitive information leakage prevention.
-- Additional security validation.
-- Performance optimization and benchmarking.
-- Encryption of sensitive values stored in Redis.
-- Further zero-PII architecture improvements.
-- Redis deployment hardening and security validation.
-- Additional concurrent-worker and failure-recovery testing.
-- Further LLM prompt and response integration.
+Final Day 30 validation: 472 tests passed, 10 skipped, with one non-fatal third-party spaCy/Click deprecation warning. Python compilation and Git whitespace checks passed.
 
-## Project Status
+## 18. License
 
-**Day 13 upstream leakage verification completed.
-Further security hardening and documentation review remain ongoing.**
-
-Latest full regression validation:
-
-- 258 tests passed.
-- 10 tests skipped.
-- 0 test failures.
-- Python compilation successful.
-- Day 13 live upstream audit: 500/500 requests matched.
-- Zero raw PII leaks detected in the positive audit.
-- Negative leak-detection test passed.
-- Redis integration and cross-worker regression tests passed.
-- Unicode and streaming-related regression tests validated.
-- One third-party spaCy/Click deprecation warning.
-
-The Day 13 result verifies upstream prompt masking against the local
-mock LLM. It does not establish complete zero-PII storage.
-
-Original sensitive values remain in Redis mapping values in plaintext.
-Production hardening and encryption of stored values remain outstanding.
-
-See [Day 13 Zero-PII Upstream Verification Audit](docs/day13-zero-pii-audit.md)
-for methodology, results, evidence, and limitations.
+See the `LICENSE` file for licensing information.

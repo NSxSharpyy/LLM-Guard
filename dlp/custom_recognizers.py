@@ -26,6 +26,7 @@ _CONTEXT_NORMALIZATION_PATTERN = re.compile(r"[^a-z0-9]+")
 # ============================================================
 
 class AadhaarRecognizer(PatternRecognizer):
+    """Recognize Aadhaar numbers validated with the Verhoeff checksum."""
 
     PATTERNS = [
         Pattern(
@@ -59,6 +60,7 @@ class AadhaarRecognizer(PatternRecognizer):
 # ============================================================
 
 class PANRecognizer(PatternRecognizer):
+    """Recognize Indian Permanent Account Number (PAN) identifiers."""
 
     PATTERNS = [
         Pattern(
@@ -82,6 +84,7 @@ class PANRecognizer(PatternRecognizer):
 # ============================================================
 
 class AWSAccessKeyRecognizer(PatternRecognizer):
+    """Recognize AWS access key identifiers."""
 
     PATTERNS = [
         Pattern(
@@ -130,6 +133,7 @@ class AWSSecretKeyRecognizer(PatternRecognizer):
         )
 
     def analyze(self, text, entities, nlp_artifacts):
+        """Keep AWS secret-key candidates with secret-related context."""
         results = super().analyze(text, entities, nlp_artifacts)
         filtered_results = []
 
@@ -152,6 +156,7 @@ class AWSSecretKeyRecognizer(PatternRecognizer):
 # ============================================================
 
 class JWTRecognizer(PatternRecognizer):
+    """Recognize JSON Web Token (JWT) strings."""
 
     PATTERNS = [
         Pattern(

@@ -57,6 +57,7 @@ class StreamUnmasker:
         return self._unmask(safe_part)
 
     def flush(self):
+        """Process remaining buffered content and close the stream."""
         if self._closed:
             raise RuntimeError("Cannot flush: StreamUnmasker is already closed")
 
@@ -81,6 +82,7 @@ class StreamUnmasker:
         mapping = self._vault.get_mapping(self._session_id)
 
         def replace(match):
+            """Restore a matched placeholder using the session mapping."""
             placeholder = match.group(0)
             return mapping.get(placeholder, placeholder)
 

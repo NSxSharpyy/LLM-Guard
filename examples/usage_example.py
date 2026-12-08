@@ -22,7 +22,7 @@ def fake_llm_call(masked_prompt: str) -> str:
 
 
 def main():
-    interceptor = DLPInterceptor()
+    interceptor = DLPInterceptor(redis_port=6380)
     session_id = "demo-session-001"
 
     user_prompt = (

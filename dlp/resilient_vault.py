@@ -176,6 +176,7 @@ class ResilientVault:
         mapping = self.get_mapping(session_id)
 
         def restore(match):
+            """Restore the original value for a matched placeholder."""
             placeholder = match.group(0)
             return mapping.get(placeholder, placeholder)
 
@@ -191,6 +192,7 @@ class ResilientVault:
 
         try:
             def reject_non_standard_constant(value):
+                """Reject non-standard constants that are invalid in JSON."""
                 raise ValueError(f"Invalid JSON constant: {value}")
 
             data = json.loads(
@@ -206,6 +208,7 @@ class ResilientVault:
         mapping = self.get_mapping(session_id)
 
         def restore(value):
+            """Recursively restore placeholders in JSON string values."""
             if isinstance(value, str):
                 return PLACEHOLDER_PATTERN.sub(
                     lambda match: mapping.get(
