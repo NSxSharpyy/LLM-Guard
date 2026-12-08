@@ -13,8 +13,12 @@ from src.proxy.metrics import GuardRuntimeMetrics
 from src.proxy.payload_guard import (
     get_payload_limits,
     inspect_request_limits,
-    reset_payload_limits,
     update_payload_limits,
+)
+from src.proxy.policy_store import (
+    load_runtime_policy_from_file,
+    reset_all_runtime_policies,
+    save_runtime_policy,
 )
 from src.security.auth import TenantContext, authenticate_request
 from src.security.canary_guard import (
@@ -68,6 +72,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         headers={"User-Agent": "LLM-Guard-CoreProxy/1.4"},
     )
     await load_runtime_canary_tokens_from_file()
+    await load_runtime_policy_from_file(state.rate_limiter)
     try:
         yield
     finally:
@@ -205,6 +210,8 @@ async def patch_guard_config(request: Request) -> JSONResponse:
             headers={"X-Trace-Id": trace_id},
         )
 
+    await save_runtime_policy(state.rate_limiter)
+
     latency_ms = (time.perf_counter() - t_start) * 1000.0
     rule_id = "CFG-001-RUNTIME-UPDATE"
     await state.siem_logger.log_event(
@@ -247,8 +254,12 @@ async def reset_guard_config(request: Request) -> JSONResponse:
     client_ip = _extract_client_ip(request)
     tenant = authenticate_request(request)
 
-    reset_limits = await reset_payload_limits()
-    rpm_overrides = await state.rate_limiter.clear_rpm_overrides()
+    reset_policy = await reset_all_runtime_policies(state.rate_limiter)
+    reset_limits = {
+        "max_payload_bytes": reset_policy["max_payload_bytes"],
+        "max_messages": reset_policy["max_messages"],
+    }
+    rpm_overrides = reset_policy["tenant_rpm_overrides"]
 
     latency_ms = (time.perf_counter() - t_start) * 1000.0
     rule_id = "CFG-002-RUNTIME-RESET"
@@ -473,7 +484,7 @@ async def stream_upstream_bytes(
                 user_role=tenant.user_role,
                 action="ALLOW",
                 rule_id=dlp_rule_id,
-                ml_score=dlp_verdict.risk_score,
+                ml_score=dlp_risk_score,
                 latency_ms=total_guard_ms,
             )
     except (ClientDisconnect, GeneratorExit):
