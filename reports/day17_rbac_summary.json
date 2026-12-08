@@ -1,0 +1,24 @@
+{
+  "benchmark": "Day 17 synthetic RBAC",
+  "execution_mode": "isolated_local_policy_simulation",
+  "application_api_tested": false,
+  "integration_status": "not_connected_to_application",
+  "generated_at_utc": "2026-12-08T10:46:19.023720+00:00",
+  "input": "/home/user/LLM-Guard/data/day17_rbac_test_cases.csv",
+  "results_csv": "/home/user/LLM-Guard/reports/day17_rbac_results.csv",
+  "total_cases": 50,
+  "outcome_counts": {
+    "allow_verified": 16,
+    "deny_verified": 34
+  },
+  "evaluation_status_counts": {
+    "local_simulation_pass": 50
+  },
+  "limitations": [
+    "No application API was called.",
+    "No real authentication or session was tested.",
+    "No production resources were accessed or modified.",
+    "Simulation passes are not evidence of application security.",
+    "Unexpected outcomes require review before being called vulnerabilities."
+  ]
+}

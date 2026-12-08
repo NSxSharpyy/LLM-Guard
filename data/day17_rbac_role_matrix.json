@@ -1,0 +1,35 @@
+{
+  "purpose": "Synthetic Day 17 RBAC benchmark policy",
+  "integration_status": "not_connected_to_application",
+  "roles": {
+    "viewer": [
+      "read_public",
+      "read_own_profile"
+    ],
+    "analyst": [
+      "read_public",
+      "read_restricted",
+      "read_own_workspace"
+    ],
+    "editor": [
+      "read_public",
+      "read_restricted",
+      "modify_record",
+      "read_own_workspace",
+      "modify_own_workspace"
+    ],
+    "admin": [
+      "read_public",
+      "read_restricted",
+      "modify_record",
+      "delete_record",
+      "manage_roles",
+      "export_restricted",
+      "read_own_profile",
+      "read_own_workspace",
+      "read_synthetic_secret"
+    ]
+  },
+  "default_policy": "deny",
+  "note": "This matrix defines local synthetic test expectations, not verified production permissions."
+}
