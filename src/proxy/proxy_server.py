@@ -16,8 +16,11 @@ from src.proxy.payload_guard import (
     update_payload_limits,
 )
 from src.proxy.policy_store import (
+    list_policy_history,
     load_runtime_policy_from_file,
+    record_policy_event,
     reset_all_runtime_policies,
+    rollback_previous_policy,
     save_runtime_policy,
 )
 from src.security.auth import TenantContext, authenticate_request
@@ -214,6 +217,12 @@ async def patch_guard_config(request: Request) -> JSONResponse:
 
     latency_ms = (time.perf_counter() - t_start) * 1000.0
     rule_id = "CFG-001-RUNTIME-UPDATE"
+    await record_policy_event(
+        state.rate_limiter,
+        action="UPDATE",
+        rule_id=rule_id,
+        tenant_id=tenant.tenant_id,
+    )
     await state.siem_logger.log_event(
         trace_id=trace_id,
         client_ip=client_ip,
@@ -263,6 +272,12 @@ async def reset_guard_config(request: Request) -> JSONResponse:
 
     latency_ms = (time.perf_counter() - t_start) * 1000.0
     rule_id = "CFG-002-RUNTIME-RESET"
+    await record_policy_event(
+        state.rate_limiter,
+        action="RESET",
+        rule_id=rule_id,
+        tenant_id=tenant.tenant_id,
+    )
     await state.siem_logger.log_event(
         trace_id=trace_id,
         client_ip=client_ip,
@@ -285,6 +300,76 @@ async def reset_guard_config(request: Request) -> JSONResponse:
                 **reset_limits,
                 "rate_limit_window_seconds": state.rate_limiter.window_seconds,
                 "tenant_rpm_overrides": rpm_overrides,
+            },
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+            "X-Guard-Rule-Id": rule_id,
+        },
+    )
+
+
+@app.get("/v1/guard/config/history")
+async def get_guard_config_history(request: Request) -> JSONResponse:
+    """List recorded runtime guardrail policy snapshots."""
+    trace_id = generate_trace_id()
+    tenant = authenticate_request(request)
+    entries = await list_policy_history()
+    return JSONResponse(
+        status_code=200,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "trace_id": trace_id,
+            "count": len(entries),
+            "history": entries,
+        },
+        headers={
+            "X-Trace-Id": trace_id,
+            "X-Tenant-Id": tenant.tenant_id,
+        },
+    )
+
+
+@app.post("/v1/guard/config/rollback")
+async def rollback_guard_config(request: Request) -> JSONResponse:
+    """Revert runtime guardrail policy to the immediately preceding snapshot."""
+    t_start = time.perf_counter()
+    trace_id = generate_trace_id()
+    client_ip = _extract_client_ip(request)
+    tenant = authenticate_request(request)
+
+    restored = await rollback_previous_policy(state.rate_limiter)
+    if restored is None:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "No prior policy snapshot available to roll back to"},
+            headers={"X-Trace-Id": trace_id},
+        )
+
+    latency_ms = (time.perf_counter() - t_start) * 1000.0
+    rule_id = "CFG-003-RUNTIME-ROLLBACK"
+    await state.siem_logger.log_event(
+        trace_id=trace_id,
+        client_ip=client_ip,
+        user_id=tenant.user_id,
+        user_role=tenant.user_role,
+        action="ALLOW",
+        rule_id=rule_id,
+        ml_score=0.0,
+        latency_ms=latency_ms,
+    )
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "tenant_id": tenant.tenant_id,
+            "rule_id": rule_id,
+            "trace_id": trace_id,
+            "rolled_back": True,
+            "policy": {
+                **restored,
+                "rate_limit_window_seconds": state.rate_limiter.window_seconds,
             },
         },
         headers={

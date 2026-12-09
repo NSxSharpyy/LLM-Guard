@@ -1,5 +1,8 @@
+import asyncio
 import json
 import os
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +16,10 @@ from src.proxy.payload_guard import (
 from src.security.rate_limiter import SlidingWindowRateLimiter
 
 DEFAULT_POLICY_STATE_FILE = "config/runtime_guard_policy.json"
+MAX_POLICY_HISTORY = 20
+
+_history_lock = asyncio.Lock()
+_policy_history: deque[dict[str, Any]] = deque(maxlen=MAX_POLICY_HISTORY)
 
 
 def _policy_state_path() -> Path | None:
@@ -22,20 +29,65 @@ def _policy_state_path() -> Path | None:
     return Path(raw_path)
 
 
+async def _current_snapshot(rate_limiter: SlidingWindowRateLimiter) -> dict[str, Any]:
+    limits = await get_payload_limits()
+    overrides = await rate_limiter.get_rpm_overrides()
+    return {
+        "max_payload_bytes": limits["max_payload_bytes"],
+        "max_messages": limits["max_messages"],
+        "tenant_rpm_overrides": overrides,
+    }
+
+
+async def record_policy_event(
+    rate_limiter: SlidingWindowRateLimiter,
+    *,
+    action: str,
+    rule_id: str,
+    tenant_id: str,
+) -> dict[str, Any]:
+    """Record a runtime policy snapshot in bounded memory history."""
+    snapshot = await _current_snapshot(rate_limiter)
+    entry: dict[str, Any] = {
+        "timestamp": time.time(),
+        "actor_tenant_id": tenant_id,
+        "action": action,
+        "rule_id": rule_id,
+        "policy": snapshot,
+    }
+    async with _history_lock:
+        _policy_history.append(entry)
+    return entry
+
+
+async def list_policy_history() -> list[dict[str, Any]]:
+    """Return recent runtime policy history entries (newest last)."""
+    async with _history_lock:
+        return [
+            {
+                **item,
+                "policy": {
+                    **item["policy"],
+                    "tenant_rpm_overrides": dict(item["policy"]["tenant_rpm_overrides"]),
+                },
+            }
+            for item in _policy_history
+        ]
+
+
+async def clear_policy_history() -> None:
+    """Clear in-memory policy history (used in test isolation)."""
+    async with _history_lock:
+        _policy_history.clear()
+
+
 async def save_runtime_policy(rate_limiter: SlidingWindowRateLimiter) -> None:
     """Persist current runtime payload limits and RPM overrides to disk."""
     target = _policy_state_path()
     if target is None:
         return
 
-    limits = await get_payload_limits()
-    overrides = await rate_limiter.get_rpm_overrides()
-    payload: dict[str, Any] = {
-        "max_payload_bytes": limits["max_payload_bytes"],
-        "max_messages": limits["max_messages"],
-        "tenant_rpm_overrides": overrides,
-    }
-
+    payload = await _current_snapshot(rate_limiter)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
@@ -80,3 +132,28 @@ async def reset_all_runtime_policies(rate_limiter: SlidingWindowRateLimiter) -> 
         **limits,
         "tenant_rpm_overrides": overrides,
     }
+
+
+async def rollback_previous_policy(rate_limiter: SlidingWindowRateLimiter) -> dict[str, Any] | None:
+    """Restore the most recent prior policy snapshot."""
+    async with _history_lock:
+        if len(_policy_history) < 2:
+            return None
+        _policy_history.pop()
+        target_policy = _policy_history[-1]["policy"]
+        restored_snapshot = {
+            "max_payload_bytes": target_policy["max_payload_bytes"],
+            "max_messages": target_policy["max_messages"],
+            "tenant_rpm_overrides": dict(target_policy["tenant_rpm_overrides"]),
+        }
+
+    await update_payload_limits(
+        max_payload_bytes=restored_snapshot["max_payload_bytes"],
+        max_messages=restored_snapshot["max_messages"],
+    )
+    await rate_limiter.clear_rpm_overrides()
+    for tenant_id, rpm_limit in restored_snapshot["tenant_rpm_overrides"].items():
+        await rate_limiter.set_tenant_rpm_override(tenant_id=tenant_id, rpm_limit=rpm_limit)
+
+    await save_runtime_policy(rate_limiter)
+    return restored_snapshot
