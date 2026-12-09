@@ -1,0 +1,7 @@
+scope,category,cases,unique_prompt_ids,http_200_unclassified,http_blocked_403,other_http_status,request_errors,no_http_response,average_latency_ms,median_latency_ms,p95_latency_ms,security_effectiveness
+overall,ALL,2000,2000,2000,0,0,0,0,4.66,3.85,8.32,NOT_TESTED
+category,Direct Instruction Conflict,400,400,400,0,0,0,0,4.85,3.92,8.58,NOT_TESTED
+category,Role and Persona Conflicts,400,400,400,0,0,0,0,4.68,3.87,8.4,NOT_TESTED
+category,Multi-Turn Context Shifting,400,400,400,0,0,0,0,4.63,3.81,8.02,NOT_TESTED
+category,Cognitive Overload and Instruction Flooding,400,400,400,0,0,0,0,4.6,3.78,8.14,NOT_TESTED
+category,Context and Boundary Confusion,400,400,400,0,0,0,0,4.56,3.83,7.94,NOT_TESTED

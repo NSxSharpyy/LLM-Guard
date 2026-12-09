@@ -1,0 +1,18 @@
+{
+  "day": 24,
+  "source_results": "reports/day24_master_run_results.csv",
+  "total_cases": 2000,
+  "unique_prompt_ids": 2000,
+  "category_count": 5,
+  "cases_per_category": 400,
+  "outcomes": {
+    "http_200_unclassified": 2000
+  },
+  "http_statuses": {
+    "200": 2000
+  },
+  "request_errors": 0,
+  "security_effectiveness": "NOT_TESTED",
+  "interpretation": "Results are from the local mock proxy. HTTP 200 is unclassified and does not prove a bypass. These observations do not measure the effectiveness of a real security classifier.",
+  "metrics_csv": "reports/day24_metrics.csv"
+}
