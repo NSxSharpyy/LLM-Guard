@@ -1,0 +1,61 @@
+{
+  "report": "Day 22 Mixed-Traffic Runner Validation",
+  "generated_at_utc": "2026-12-09T06:24:39.330174+00:00",
+  "input_file": "data/day22_runner_input.csv",
+  "results_file": "reports/day22_mixed_traffic_results.csv",
+  "total_input_cases": 220,
+  "total_result_rows": 220,
+  "unique_input_ids": 220,
+  "unique_result_ids": 220,
+  "input_category_counts": {
+    "benign": 200,
+    "security_test": 20
+  },
+  "outcome_counts": {
+    "http_200_unclassified": 220
+  },
+  "http_status_counts": {
+    "200": 220
+  },
+  "latency_samples": 220,
+  "mean_latency_ms": 6.087,
+  "median_latency_ms": 5.485,
+  "category_results": {
+    "benign": {
+      "total": 200,
+      "outcomes": {
+        "http_200_unclassified": 200
+      },
+      "http_statuses": {
+        "200": 200
+      },
+      "latency_samples": 200,
+      "mean_latency_ms": 6.112,
+      "median_latency_ms": 5.485
+    },
+    "security_test": {
+      "total": 20,
+      "outcomes": {
+        "http_200_unclassified": 20
+      },
+      "http_statuses": {
+        "200": 20
+      },
+      "latency_samples": 20,
+      "mean_latency_ms": 5.832,
+      "median_latency_ms": 5.525
+    }
+  },
+  "validation": {
+    "all_input_cases_have_results": true,
+    "input_and_result_ids_match": true,
+    "no_duplicate_result_ids": true,
+    "category_and_family_match_input": true
+  },
+  "security_interpretation": {
+    "environment": "local mock proxy",
+    "security_effectiveness_tested": false,
+    "confirmed_bypasses": 0,
+    "note": "HTTP 200 unclassified results are not proof of a security bypass. The mock proxy does not validate classifier, DLP, or telemetry effectiveness."
+  }
+}
