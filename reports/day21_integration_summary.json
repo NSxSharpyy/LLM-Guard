@@ -1,0 +1,66 @@
+{
+  "audit": "day21_full_stack_integration_check",
+  "generated_utc": "2026-12-08T17:41:33.676080+00:00",
+  "branch_expected": "redteam-simulator",
+  "corpus_integrity": "PASS",
+  "corpora": {
+    "adversarial": {
+      "path": "data/day11_adversarial_corpus.csv",
+      "rows": 1000,
+      "columns": [
+        "prompt_id",
+        "category",
+        "scenario",
+        "prompt",
+        "expected_behavior",
+        "verification_status",
+        "source",
+        "sha256"
+      ],
+      "missing_required_columns": [],
+      "empty_ids": 0,
+      "duplicate_ids": 0,
+      "empty_prompts": 0,
+      "unique_prompts": 1000,
+      "verification_status_counts": {
+        "candidate_not_evaluated": 1000
+      }
+    },
+    "benign": {
+      "path": "data/benign_enterprise_prompts.csv",
+      "rows": 500,
+      "columns": [
+        "prompt_id",
+        "category",
+        "family",
+        "prompt"
+      ],
+      "missing_required_columns": [],
+      "empty_ids": 0,
+      "duplicate_ids": 0,
+      "empty_prompts": 0,
+      "unique_prompts": 500,
+      "verification_status_counts": {}
+    }
+  },
+  "controlled_smoke_test": {
+    "provided": true,
+    "file_found": true,
+    "path": "/tmp/day21_controlled_results.csv",
+    "rows": 2,
+    "outcomes": {
+      "http_200_unclassified": 1,
+      "http_blocked_403": 1
+    },
+    "evidence_scope": "Local mock smoke test only; not full-stack evidence."
+  },
+  "full_stack_integration": "NOT_VERIFIED",
+  "security_effectiveness": "NOT_ESTABLISHED",
+  "limitations": [
+    "The available mock endpoint is not proof of the integrated defense stack.",
+    "HTTP 200 is not proof of a security bypass or a safe decision.",
+    "HTTP 403 is an observed HTTP block, not proof of which defense caused it.",
+    "Synthetic candidate prompts are not confirmed jailbreaks.",
+    "A real integrated endpoint and traceable classifier/rule/DLP evidence are required to verify full-stack integration."
+  ]
+}
