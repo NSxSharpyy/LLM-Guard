@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import tempfile
 import time
 from collections import deque
 from pathlib import Path
@@ -36,12 +37,28 @@ def _policy_history_path() -> Path | None:
     return Path(f"{state_path}.history.json")
 
 
+def _atomic_write_json(target: Path, payload: Any) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    serialized = json.dumps(payload, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix=".tmp_", suffix=".json")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(serialized)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+
+
 def _save_policy_history_locked() -> None:
     history_path = _policy_history_path()
     if history_path is None:
         return
-    history_path.parent.mkdir(parents=True, exist_ok=True)
-    history_path.write_text(json.dumps(list(_policy_history), indent=2), encoding="utf-8")
+    _atomic_write_json(history_path, list(_policy_history))
 
 
 async def load_policy_history_from_file() -> int:
@@ -158,8 +175,7 @@ async def save_runtime_policy(rate_limiter: SlidingWindowRateLimiter) -> None:
         return
 
     payload = await _current_snapshot(rate_limiter)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    _atomic_write_json(target, payload)
 
 
 async def clear_runtime_policy_file() -> None:

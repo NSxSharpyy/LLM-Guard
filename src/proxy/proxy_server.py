@@ -16,6 +16,7 @@ from src.proxy.payload_guard import (
     update_payload_limits,
 )
 from src.proxy.policy_store import (
+    MAX_POLICY_HISTORY,
     list_policy_history,
     load_runtime_policy_from_file,
     record_policy_event,
@@ -316,12 +317,17 @@ async def get_guard_config_history(request: Request) -> JSONResponse:
     trace_id = generate_trace_id()
     tenant = authenticate_request(request)
     entries = await list_policy_history()
+    oldest_timestamp = entries[0]["timestamp"] if entries else None
+    latest_timestamp = entries[-1]["timestamp"] if entries else None
     return JSONResponse(
         status_code=200,
         content={
             "tenant_id": tenant.tenant_id,
             "trace_id": trace_id,
             "count": len(entries),
+            "max_history": MAX_POLICY_HISTORY,
+            "oldest_timestamp": oldest_timestamp,
+            "latest_timestamp": latest_timestamp,
             "history": entries,
         },
         headers={
