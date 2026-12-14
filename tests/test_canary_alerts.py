@@ -103,3 +103,19 @@ def test_clear_dismisses_alerts_but_preserves_deduplication():
     assert list(tracker.alerts) == []
     assert tracker.consume_notifications() == []
     assert tracker.ingest([event]) == []
+
+def test_seed_restores_retained_canary_alerts_without_popup_notifications():
+    tracker = CanaryTokenAlertTracker()
+    historical = make_event(trace_id="canary-historical-1")
+
+    assert tracker.seed([historical]) == [historical]
+    assert list(tracker.alerts) == [historical]
+    assert tracker.consume_notifications() == []
+
+    assert tracker.seed([historical]) == []
+    assert tracker.ingest([historical]) == []
+    assert len(tracker.alerts) == 1
+
+    new_event = make_event(trace_id="canary-live-2")
+    assert tracker.ingest([new_event]) == [new_event]
+    assert tracker.consume_notifications() == [new_event]

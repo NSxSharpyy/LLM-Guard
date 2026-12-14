@@ -19,6 +19,11 @@ from urllib.request import urlopen
 import altair as alt
 import streamlit as st
 
+from dashboard.auth import (
+    is_authorized_admin,
+    normalize_admin_allowlist,
+)
+
 from dashboard.event_reader import JsonlEventTailReader
 from dashboard.audit_export import audit_events_to_csv, audit_events_to_json
 from dashboard.latency_reader import JsonlLatencyTailReader
@@ -240,6 +245,177 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Day 27: dark SOC dashboard theme and responsive presentation.
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background: #0b1220;
+    }
+
+    [data-testid="stAppViewContainer"] {
+        background:
+            radial-gradient(ellipse at 15% 0%, rgba(30, 64, 110, 0.20), transparent 42%),
+            #0b1220;
+        color: #e5edf7;
+    }
+
+    [data-testid="stHeader"] {
+        background: rgba(11, 18, 32, 0.88);
+    }
+
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #111f33 0%, #0c1626 100%);
+        border-right: 1px solid #26364d;
+    }
+
+    .block-container {
+        max-width: 1600px;
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+    }
+
+    h1, h2, h3 {
+        color: #f1f5fb;
+        letter-spacing: -0.025em;
+        font-weight: 650;
+    }
+
+    [data-testid="stCaptionContainer"] {
+        color: #91a4bd;
+    }
+
+    [data-testid="stMetric"] {
+        background: linear-gradient(145deg, #14243a, #101c2e);
+        border: 1px solid #2a3c55;
+        border-radius: 14px;
+        padding: 16px 18px;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+        min-height: 112px;
+    }
+
+    [data-testid="stMetricLabel"] {
+        color: #a9bad0;
+        font-weight: 600;
+    }
+
+    [data-testid="stMetricValue"] {
+        color: #f8fafc;
+        font-weight: 700;
+    }
+
+    [data-testid="stTabs"] [role="tablist"] {
+        gap: 8px;
+        border-bottom: 1px solid #293a51;
+    }
+
+    [data-testid="stTabs"] button[role="tab"] {
+        color: #a9bad0;
+        border-radius: 9px 9px 0 0;
+        padding: 10px 14px;
+    }
+
+    [data-testid="stTabs"] button[aria-selected="true"] {
+        color: #7dd3fc;
+        border-bottom: 2px solid #38bdf8;
+    }
+
+    .stButton > button,
+    .stDownloadButton > button {
+        border-radius: 10px;
+        border: 1px solid #354b67;
+        font-weight: 600;
+        transition: border-color 120ms ease;
+    }
+
+    .stButton > button:hover,
+    .stDownloadButton > button:hover {
+        border-color: #38bdf8;
+    }
+
+    [data-testid="stDataFrame"] {
+        border: 1px solid #293a51;
+        border-radius: 12px;
+        overflow: hidden;
+    }
+
+    [data-testid="stSelectbox"] div[data-baseweb="select"] > div,
+    [data-testid="stTextInput"] input,
+    [data-testid="stDateInput"] input,
+    [data-testid="stTimeInput"] input,
+    [data-testid="stTextArea"] textarea {
+        background-color: #14243a !important;
+        color: #e5edf7 !important;
+        border-color: #354b67 !important;
+        border-radius: 9px !important;
+    }
+
+    [data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        color: #7dd3fc !important;
+        border-bottom: 2px solid #38bdf8 !important;
+    }
+
+    [data-testid="stAlert"] {
+        border-radius: 12px;
+    }
+
+    @media (max-width: 768px) {
+        .block-container {
+            padding: 1rem 0.8rem 2rem;
+        }
+
+        [data-testid="stMetric"] {
+            padding: 12px;
+            min-height: 96px;
+        }
+
+        [data-testid="stMetricValue"] {
+            font-size: 1.35rem;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# Day 24: require Google OIDC authentication and explicit admin authorization.
+try:
+    admin_allowlist = normalize_admin_allowlist(
+        st.secrets["dashboard"]["admin_emails"]
+    )
+except Exception:
+    st.error(
+        "Dashboard authentication is not configured correctly. "
+        "Contact the dashboard administrator."
+    )
+    st.stop()
+
+if not st.user.is_logged_in:
+    st.title("🛡️ LLM-Guard SOC Dashboard")
+    st.info("Sign in with your approved Google administrator account.")
+    st.button(
+        "Sign in with Google",
+        on_click=st.login,
+        type="primary",
+    )
+    st.stop()
+
+signed_in_email = st.user.get("email")
+email_verified = st.user.get("email_verified")
+
+if not is_authorized_admin(
+    signed_in_email,
+    email_verified,
+    admin_allowlist,
+):
+    st.title("🛡️ LLM-Guard SOC Dashboard")
+    st.error(
+        "Access denied. This Google account is not an approved "
+        "dashboard administrator."
+    )
+    st.button("Sign out", on_click=st.logout)
+    st.stop()
+
 st.title("🛡️ LLM-Guard SOC Dashboard")
 st.caption("AI Security Posture Management | Security Operations Center")
 
@@ -251,8 +427,14 @@ overview_tab, policies_tab, api_keys_tab = st.tabs([
 
 st.sidebar.title("LLM-Guard")
 st.sidebar.caption("Security Operations Dashboard")
+st.sidebar.caption(f"Signed in as {signed_in_email}")
+st.sidebar.button("Sign out", on_click=st.logout, key="dashboard_logout")
 st.sidebar.markdown("---")
-st.sidebar.markdown("**Current module:** Live Security Overview")
+st.sidebar.markdown("**Workspace navigation**")
+st.sidebar.caption(
+    "Use the tabs above to switch between Live Security Overview, "
+    "RBAC & Policies, and Client API Keys."
+)
 st.sidebar.info(
     "Live telemetry is read from the local JSONL security event stream. "
     "The dashboard refreshes this panel every two seconds."
@@ -268,12 +450,21 @@ st.sidebar.slider(
     max_value=0.95,
     value=0.75,
     step=0.05,
+    help=(
+        "Higher values increase detection sensitivity. This currently changes "
+        "the dashboard control only; proxy-side tuning awaits the M1 "
+        "reload-config API integration."
+    ),
     key="ml_detection_sensitivity",
 )
 
 st.sidebar.toggle(
     "Strict Mode",
     value=False,
+    help=(
+        "This is currently a dashboard-side setting. It does not change "
+        "proxy enforcement until the M1 configuration integration is available."
+    ),
     key="strict_mode",
 )
 
@@ -326,6 +517,11 @@ def poll_day14_batch():
 
 
 filter_initial_snapshot = poll_security_events()
+
+# Restore retained canary alerts without replaying historical popups.
+st.session_state.canary_alert_tracker.seed(
+    filter_initial_snapshot.recent_events
+)
 
 recent_datetimes = [
     datetime.fromisoformat(
@@ -581,23 +777,46 @@ def render_day14_batch_panel(snapshot):
     col1.metric(
         "Attack Detection",
         metric_value(data["attack_detection_rate_pct"], "%"),
+        help="Percentage of attack requests detected in this evaluation batch.",
     )
     col2.metric(
         "Correct Rule Match",
         metric_value(data["attack_rule_match_rate_pct"], "%"),
+        help="Percentage of detected attacks assigned to the expected firewall rule.",
     )
     col3.metric(
         "Benign False-Positive Rate",
         metric_value(data["benign_false_positive_rate_pct"], "%"),
+        help="Percentage of benign control requests incorrectly flagged as attacks.",
     )
-    col4.metric("Evaluation Errors", data["error_count"])
+    col4.metric(
+        "Evaluation Errors",
+        data["error_count"],
+        help="Number of requests that produced evaluation errors.",
+    )
 
     col5, col6, col7, col8 = st.columns(4)
 
-    col5.metric("Requests Completed", f"{data['completed_total']:,}")
-    col6.metric("Throughput", f"{data['requests_per_second']:.2f} req/s")
-    col7.metric("Average Latency", metric_value(data["latency_avg_ms"], " ms"))
-    col8.metric("P95 Latency", metric_value(data["latency_p95_ms"], " ms"))
+    col5.metric(
+        "Requests Completed",
+        f"{data['completed_total']:,}",
+        help="Total requests completed in this evaluation batch.",
+    )
+    col6.metric(
+        "Throughput",
+        f"{data['requests_per_second']:.2f} req/s",
+        help="Measured evaluation throughput in requests per second.",
+    )
+    col7.metric(
+        "Average Latency",
+        metric_value(data["latency_avg_ms"], " ms"),
+        help="Average measured latency for the evaluation batch.",
+    )
+    col8.metric(
+        "P95 Latency",
+        metric_value(data["latency_p95_ms"], " ms"),
+        help="95th-percentile measured latency for the evaluation batch.",
+    )
 
     category_rows = [
         {
@@ -712,10 +931,26 @@ def render_live_telemetry():
         blocked_value = "—"
         malformed_value = "—"
 
-    total_col.metric("Total Events", total_value)
-    allowed_col.metric("Allowed Events", allowed_value)
-    blocked_col.metric("Blocked Events", blocked_value)
-    malformed_col.metric("Malformed Records", malformed_value)
+    total_col.metric(
+        "Total Events",
+        total_value,
+        help="Total validated security events recorded by the telemetry reader.",
+    )
+    allowed_col.metric(
+        "Allowed Events",
+        allowed_value,
+        help="Validated events with action ALLOW.",
+    )
+    blocked_col.metric(
+        "Blocked Events",
+        blocked_value,
+        help="Validated events with action BLOCK.",
+    )
+    malformed_col.metric(
+        "Malformed Records",
+        malformed_value,
+        help="Records rejected because they were malformed or failed schema validation.",
+    )
 
     st.caption(snapshot.message)
     st.caption(f"Telemetry source: `{DEFAULT_LOG_PATH}`")
@@ -741,6 +976,7 @@ def render_live_telemetry():
             sort_label = st.selectbox(
                 "Sort by",
                 options=list(SORTABLE_FIELDS.keys()),
+                help="Choose the event field used to sort the current result set.",
                 key="event_table_sort_by",
             )
 
@@ -748,6 +984,7 @@ def render_live_telemetry():
             sort_order = st.selectbox(
                 "Order",
                 options=["Descending", "Ascending"],
+                help="Choose the sort direction.",
                 key="event_table_sort_order",
             )
 
@@ -755,6 +992,7 @@ def render_live_telemetry():
             page_size = st.selectbox(
                 "Rows per page",
                 options=[10, 25, 50],
+                help="Number of event rows displayed on each page.",
                 key="event_table_page_size",
             )
 

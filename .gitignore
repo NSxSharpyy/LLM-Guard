@@ -30,3 +30,6 @@ logs/*.jsonl
 # OS
 .DS_Store
 Thumbs.db
+
+# Local Streamlit authentication secrets
+.streamlit/secrets.toml

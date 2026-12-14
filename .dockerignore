@@ -11,3 +11,5 @@ logs
 *.pid
 .env
 .env.*
+
+.streamlit/

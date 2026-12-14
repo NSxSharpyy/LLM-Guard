@@ -98,6 +98,34 @@ class CanaryTokenAlertTracker:
         self._seen_order: deque[str] = deque()
         self.max_seen = max_seen
 
+    def seed(
+        self,
+        events: Iterable[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Restore retained canary blocks without replaying popup notifications."""
+        seeded = []
+
+        for event in events:
+            if not is_canary_token_exfiltration_event(event):
+                continue
+
+            trace_id = str(event.get("trace_id", "")).strip()
+            if not trace_id or trace_id in self._seen_trace_ids:
+                continue
+
+            if len(self._seen_order) >= self.max_seen:
+                oldest = self._seen_order.popleft()
+                self._seen_trace_ids.discard(oldest)
+
+            self._seen_order.append(trace_id)
+            self._seen_trace_ids.add(trace_id)
+
+            alert = dict(event)
+            self.alerts.appendleft(alert)
+            seeded.append(alert)
+
+        return seeded
+
     def ingest(
         self,
         events: Iterable[dict[str, Any]],

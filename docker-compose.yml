@@ -55,6 +55,8 @@ services:
     depends_on:
       mock-llm:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -71,6 +73,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: llm-guard-redis
+    mem_limit: 512m
     command:
       - redis-server
       - --appendonly
@@ -105,6 +108,18 @@ services:
       - "127.0.0.1:${DASHBOARD_HOST_PORT:-8501}:8501"
     volumes:
       - llm_guard_logs:/app/logs:ro
+      - type: bind
+        source: ./.streamlit/config.toml
+        target: /app/.streamlit/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.streamlit/secrets.toml
+        target: /app/.streamlit/secrets.toml
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${DAY14_STATE_DIR:-/home/sai/.local/state/llm-guard-day14}
         target: /app/day14
