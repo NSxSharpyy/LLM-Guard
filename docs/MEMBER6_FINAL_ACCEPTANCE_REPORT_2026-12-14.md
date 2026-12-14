@@ -46,7 +46,7 @@ integration dependencies.
 | 21 | Full dashboard integration review | PARTIAL | Live telemetry and alerts verified; complete backend RBAC policy verification unavailable. |
 | 22 | CEF and ECS formatting | COMPLETE | CEF and ECS output implemented. |
 | 23 | Dashboard-to-proxy dynamic configuration | BLOCKED | M1 reload-config endpoint and agreed request/authentication/response contract unavailable. |
-| 24 | Dashboard authentication | PARTIAL | Google OIDC and admin allowlist wired; dependencies installed and container healthy. Real browser login acceptance remains unconfirmed. |
+| 24 | Dashboard authentication | PARTIAL | Approved Google OIDC administrator sign-in succeeded; automated tests reject unapproved and unverified identities. Browser-based rejection of a non-allowlisted account remains unverified. |
 | 25 | Five-service Compose deployment | PARTIAL | Four services verified; dedicated ML Inference service and artifact/API unavailable. |
 | 26 | Full-stack cold-boot verification | PARTIAL | Local service startup, health and persistence checks performed; clean-machine cold boot not established. |
 | 27 | Dashboard UI polish | COMPLETE | Dark theme, responsive styling and Streamlit help tooltips implemented. |
@@ -63,7 +63,7 @@ Latest full regression run after the authentication dependency correction:
 - Python: 3.11.9
 - Tests: 333 passed
 - Failures: 0
-- Warnings: 1 pytest-asyncio configuration warning, with a spaCy/Click deprecation warning in the warning summary.
+- Pytest emitted non-failing configuration/deprecation warnings involving pytest-asyncio and spaCy/Click.
 - `pip check`: no broken requirements.
 - Python compilation: passed.
 - `git diff --check`: passed.
@@ -136,8 +136,9 @@ results from the M5 Red Team Simulator payload corpus.
 - Dashboard and proxy host ports bind to loopback by default.
 - Google OIDC authorization requires a verified email in the configured
   administrator allowlist.
-- Actual browser sign-in and unauthorized-account rejection have not
-  yet been confirmed in this report.
+- Approved Google administrator sign-in was confirmed in the browser.
+- A real browser sign-in attempt using a non-allowlisted account was not
+  performed; authorization rejection is covered by automated helper tests.
 
 The inspected backend also contains static development/test API keys.
 These must not be treated as production credentials. Production use
@@ -159,8 +160,8 @@ write access.
    Day 14 evaluation evidence.
 5. A clean-machine cold boot and independent Quickstart reproduction
    remain unverified.
-6. Google OIDC browser sign-in and unauthorized-account rejection require
-   an actual browser acceptance check.
+6. Approved Google OIDC browser sign-in succeeded. Browser-based rejection
+   of a non-allowlisted Google account remains unverified.
 7. Canary flash animation remains an outstanding visual refinement.
 
 No placeholder M1 endpoint, fabricated ML service, or invented backend
@@ -171,22 +172,21 @@ policy has been added to conceal these dependencies.
 The Revision 3 Member 6 delivery archive and its integrity checks were
 previously verified.
 
-At the latest pre-commit audit:
+Published Member 6 commit:
 
-- Current branch: `soc-dashboard`.
-- Upstream: `origin/soc-dashboard`.
-- Ahead/behind count: 0/0.
-- No staged changes.
-- Working tree contained nine modified tracked files and three untracked
-  paths before this report was created.
+- Branch: `soc-dashboard`.
+- Commit: `caab42c476143f8a4e5fbf4ff2773ea74efae647`.
+- The remote branch head was independently verified to match this commit.
+- The working tree was clean after the push.
+- Thirteen reviewed Member 6 files were published.
+- No other branch was modified and no merge into `main` was performed.
 
-This report is a new documentation file and must be included in the
-Member 6 branch commit.
+GitHub reported no push-triggered workflow runs or commit status checks
+for this commit. No `.github/workflows` directory was present at the
+published commit. Local regression results are therefore reported as
+local validation, not GitHub Actions validation.
 
-No other branch is in scope. No merge into `main` is authorized.
-
-The commit and push must target `soc-dashboard` only. Final GitHub
-verification is pending.
+Branch protection was reported as disabled at the time of inspection.
 
 ## 7. Final Acceptance Statement
 
