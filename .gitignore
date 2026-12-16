@@ -33,3 +33,8 @@ Thumbs.db
 
 # Local Streamlit authentication secrets
 .streamlit/secrets.toml
+
+# Runtime-generated proxy policy and canary state
+config/runtime_guard_policy.json
+config/runtime_guard_policy.json.history.json
+config/runtime_canary_tokens.json

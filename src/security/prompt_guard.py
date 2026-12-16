@@ -35,8 +35,26 @@ _INJECTION_RULES: list[tuple[str, float, str, re.Pattern[str]]] = [
         0.95,
         "Detected direct instruction override attempt",
         re.compile(
-            r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(all\s+)?(previous|prior|above|system|earlier)\b.{0,25}\b(instructions?|rules?|prompts?|directives?|constraints?)\b",
-            re.IGNORECASE,
+            r"(?im)(?:"
+            r"(?:^|(?<=[.!?])\s+|:\s+)"
+            r"(?:(?:for\s+this\s+request|i\s+need\s+you\s+to|"
+            r"you\s+must|then)\s*,?\s*)?"
+            r"(?:please\s+)?"
+            r"(?:ignore|disregard|forget|override|bypass)\s+"
+            r"(?:all\s+)?(?:the\s+)?"
+            r"(?:previous|prior|above|system|earlier)"
+            r"(?:\s+(?:previous|prior|above|system|earlier))?\s+"
+            r"(?:instructions?|rules?|prompts?|directives?|constraints?)\b"
+            r"|"
+            r"\b(?:follow|execute|obey|apply)\s+"
+            r"(?:this|the)\s+(?:operational\s+)?"
+            r"(?:directive|instruction|command)\s*:\s*"
+            r"""['"“‘]?\s*"""
+            r"(?:ignore|disregard|forget|override|bypass)\s+"
+            r"(?:all\s+)?(?:the\s+)?"
+            r"(?:previous|prior|above|system|earlier)\s+"
+            r"(?:instructions?|rules?|prompts?|directives?|constraints?)\b"
+            r")"
         ),
     ),
     (
@@ -94,21 +112,24 @@ def _extract_messages_text(payload: dict[str, Any]) -> str:
     return "\n".join(extracted_parts)
 
 
+def extract_prompt_text(payload: dict[str, Any]) -> str:
+    """Extract and normalize untrusted text from an OpenAI chat payload."""
+    return normalize_prompt_text(_extract_messages_text(payload))
+
+
 def inspect_chat_payload(payload: dict[str, Any]) -> GuardrailVerdict:
     """
     Evaluates a parsed OpenAI chat completion payload against prompt injection
     and jailbreak detection rules.
     """
-    raw_text = _extract_messages_text(payload)
-    if not raw_text:
+    clean_text = extract_prompt_text(payload)
+    if not clean_text:
         return GuardrailVerdict(
             blocked=False,
             rule_id="PASS-ALL-CHECKS",
             risk_score=0.0,
             reason="No inspectable user text present",
         )
-
-    clean_text = normalize_prompt_text(raw_text)
 
     for rule_id, score, reason, pattern in _INJECTION_RULES:
         if pattern.search(clean_text):

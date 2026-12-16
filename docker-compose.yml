@@ -47,10 +47,13 @@ services:
       CEF_LOG_PATH: /app/logs/security_events.cef
       ECS_LOG_PATH: /app/logs/security_events.ecs.jsonl
       REDIS_URL: redis://redis:6379/0
+      LLM_GUARD_POLICY_STATE_FILE: /app/config/runtime_guard_policy.json
+      LLM_GUARD_CANARY_STATE_FILE: /app/config/runtime_canary_tokens.json
     ports:
       - "127.0.0.1:${PROXY_HOST_PORT:-18000}:8000"
     volumes:
       - llm_guard_logs:/app/logs
+      - llm_guard_config:/app/config
     restart: unless-stopped
     depends_on:
       mock-llm:
@@ -152,6 +155,8 @@ volumes:
     name: llm_guard_shared_logs
   llm_guard_redis_data:
     name: llm-guard-redis-data
+  llm_guard_config:
+    name: llm-guard-config
 
 networks:
   llm_guard_network:
