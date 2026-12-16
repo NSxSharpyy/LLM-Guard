@@ -125,6 +125,25 @@ async def reset_runtime_canary_tokens() -> None:
         _persist_locked()
 
 
+
+async def get_max_canary_token_length() -> int:
+    """Return the maximum active canary length for streaming look-behind."""
+    async with _RUNTIME_LOCK:
+        runtime_lengths = [len(token) for token in _RUNTIME_TOKENS]
+
+    configured_lengths = [
+        len(token) for token in _configured_custom_tokens()
+    ]
+
+    builtin_lengths = [
+        len("CANARY-") + 64,
+        len("llmguard_canary_") + 64,
+        len("sk-canary-") + 64,
+    ]
+
+    return max(builtin_lengths + runtime_lengths + configured_lengths)
+
+
 def inspect_canary_text(text: str) -> CanaryVerdict:
     """Detect deterministic canary-token strings in arbitrary text."""
     if not text:

@@ -73,8 +73,8 @@ async def test_canary_token_exfiltration_blocked_in_request_unary_and_sse(tmp_pa
             # 3. SSE stream leaking split canary token across chunks -> alert emitted + SIEM logged
             class _SplitCanaryStream(httpx.AsyncByteStream):
                 async def __aiter__(self):
-                    yield b'data: {"choices":[{"delta":{"content":"Here is CANARY-SPLIT"}}]}\n\n'
-                    yield b'data: {"choices":[{"delta":{"content":"-7788-LEAK"}}]}\n\n'
+                    yield b'data: {"choices":[{"delta":{"content":"Here is CANARY-AB"}}]}\n\n'
+                    yield b'data: {"choices":[{"delta":{"content":"CD-7788-LEAK"}}]}\n\n'
                     yield b"data: [DONE]\n\n"
 
             async def _leaking_sse_handler(request: httpx.Request) -> httpx.Response:
@@ -101,6 +101,10 @@ async def test_canary_token_exfiltration_blocked_in_request_unary_and_sse(tmp_pa
             )
             assert r_sse.status_code == 200
             assert "CANARY-001-TOKEN-EXFILTRATION" in r_sse.text
+
+            # Neither part of the split secret may reach the client.
+            assert "CANARY-AB" not in r_sse.text
+            assert "CD-7788-LEAK" not in r_sse.text
 
             stats_resp = await client.get("/v1/guard/stats", headers=headers)
             assert stats_resp.json()["metrics"]["blocks_by_stage"]["canary_guard"] == 3
