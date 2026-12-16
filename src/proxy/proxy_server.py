@@ -229,24 +229,67 @@ async def patch_guard_config(request: Request) -> JSONResponse:
             headers={"X-Trace-Id": trace_id},
         )
 
+    # Validate the complete RPM override before applying any policy changes.
+    override_spec: tuple[str, int | None] | None = None
+
+    if "tenant_rpm_override" in body:
+        raw_override = body["tenant_rpm_override"]
+
+        if (
+            not isinstance(raw_override, dict)
+            or "tenant_id" not in raw_override
+            or "rpm_limit" not in raw_override
+        ):
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": (
+                        "tenant_rpm_override must be an object with "
+                        "'tenant_id' and 'rpm_limit' (int or null)"
+                    )
+                },
+                headers={"X-Trace-Id": trace_id},
+            )
+
+        override_tenant_id = raw_override["tenant_id"]
+        override_rpm_limit = raw_override["rpm_limit"]
+
+        if not isinstance(override_tenant_id, str) or not override_tenant_id.strip():
+            return JSONResponse(
+                status_code=400,
+                content={"detail": "tenant_id must be a non-empty string"},
+                headers={"X-Trace-Id": trace_id},
+            )
+
+        if override_rpm_limit is not None and (
+            isinstance(override_rpm_limit, bool)
+            or not isinstance(override_rpm_limit, int)
+            or not (1 <= override_rpm_limit <= 100000)
+        ):
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": "rpm_limit must be an integer between 1 and 100000, or null"
+                },
+                headers={"X-Trace-Id": trace_id},
+            )
+
+        override_spec = (
+            override_tenant_id.strip(),
+            override_rpm_limit,
+        )
+
     try:
         updated = await update_payload_limits(
             max_payload_bytes=body.get("max_payload_bytes"),
             max_messages=body.get("max_messages"),
         )
-        if "tenant_rpm_override" in body:
-            override_spec = body.get("tenant_rpm_override")
-            if (
-                not isinstance(override_spec, dict)
-                or "tenant_id" not in override_spec
-                or "rpm_limit" not in override_spec
-            ):
-                raise ValueError(
-                    "tenant_rpm_override must be an object with 'tenant_id' and 'rpm_limit' (int or null)"
-                )
+
+        if override_spec is not None:
+            override_tenant_id, override_rpm_limit = override_spec
             rpm_overrides = await state.rate_limiter.set_tenant_rpm_override(
-                tenant_id=override_spec["tenant_id"],
-                rpm_limit=override_spec["rpm_limit"],
+                tenant_id=override_tenant_id,
+                rpm_limit=override_rpm_limit,
             )
         else:
             rpm_overrides = await state.rate_limiter.get_rpm_overrides()

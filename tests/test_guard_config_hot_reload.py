@@ -6,7 +6,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 import src.proxy.proxy_server as ps
-from src.proxy.payload_guard import reset_payload_limits
+from src.proxy.payload_guard import get_payload_limits, reset_payload_limits, update_payload_limits
 from src.security.siem_logger import SIEMEventLogger
 
 
@@ -87,3 +87,77 @@ async def test_guard_config_get_patch_enforces_limit_and_logs_siem(tmp_path: Pat
         ps.state.client = original_client
         ps.state.siem_logger = original_logger
         await reset_payload_limits()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "override_spec",
+    [
+        pytest.param(
+            {"tenant_id": "tenant-other", "rpm_limit": 0},
+            id="rpm-below-minimum",
+        ),
+        pytest.param(
+            {"tenant_id": "tenant-other", "rpm_limit": True},
+            id="boolean-rpm",
+        ),
+        pytest.param(
+            {"tenant_id": "   ", "rpm_limit": 10},
+            id="empty-tenant",
+        ),
+        pytest.param(
+            {"tenant_id": "tenant-other"},
+            id="missing-rpm-field",
+        ),
+        pytest.param("invalid", id="non-object-override"),
+    ],
+)
+async def test_invalid_rpm_override_does_not_partially_update_payload_limits(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override_spec,
+) -> None:
+    from src.proxy.policy_store import list_policy_history
+
+    policy_file = tmp_path / "runtime_guard_policy.json"
+    monkeypatch.setenv("LLM_GUARD_POLICY_STATE_FILE", str(policy_file))
+
+    original_limits = await get_payload_limits()
+    original_overrides = await ps.state.rate_limiter.get_rpm_overrides()
+    original_history = await list_policy_history()
+
+    headers = {
+        "Authorization": "Bearer sk-guard-bench-enterprise-999",
+        "X-Mock-Benchmark-Mode": "true",
+    }
+
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=ps.app),
+            base_url="http://test",
+        ) as client:
+            response = await client.patch(
+                "/v1/guard/config",
+                json={
+                    "max_messages": 1,
+                    "tenant_rpm_override": override_spec,
+                },
+                headers=headers,
+            )
+
+        assert response.status_code == 400
+        assert await get_payload_limits() == original_limits
+        assert await ps.state.rate_limiter.get_rpm_overrides() == original_overrides
+        assert await list_policy_history() == original_history
+        assert not policy_file.exists()
+        assert not Path(f"{policy_file}.history.json").exists()
+
+    finally:
+        await update_payload_limits(**original_limits)
+        await ps.state.rate_limiter.clear_rpm_overrides()
+
+        for tenant_id, rpm_limit in original_overrides.items():
+            await ps.state.rate_limiter.set_tenant_rpm_override(
+                tenant_id=tenant_id,
+                rpm_limit=rpm_limit,
+            )
