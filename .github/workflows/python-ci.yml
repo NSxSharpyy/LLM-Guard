@@ -1,0 +1,108 @@
+name: Python CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Full test suite (Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-docker.txt
+            requirements-dev.txt
+            requirements-model.txt
+
+      - name: Install dependencies and spaCy model
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          mapfile -t MODEL_LINES < <(
+            grep -Ev '^[[:space:]]*(#|$)' requirements-model.txt
+          )
+
+          if [[ "${#MODEL_LINES[@]}" -ne 1 ]]; then
+            echo "Expected exactly one spaCy model URL."
+            exit 1
+          fi
+
+          MODEL_URL="${MODEL_LINES[0]}"
+
+          case "$MODEL_URL" in
+            https://github.com/explosion/spacy-models/releases/download/*)
+              ;;
+            *)
+              echo "Untrusted model download source."
+              exit 1
+              ;;
+          esac
+
+          grep -Fqx "$MODEL_URL" requirements-dev.txt
+
+          CI_REQUIREMENTS="$(mktemp "$GITHUB_WORKSPACE/.requirements-dev-ci.XXXXXX.txt")"
+          MODEL_DIR="$RUNNER_TEMP/spacy-model"
+          MODEL_WHEEL="$MODEL_DIR/en_core_web_lg-3.7.1-py3-none-any.whl"
+
+          mkdir -p "$MODEL_DIR"
+          trap 'rm -f "$CI_REQUIREMENTS" "$MODEL_WHEEL"' EXIT
+
+          grep -Fvx -- "$MODEL_URL" requirements-dev.txt > "$CI_REQUIREMENTS"
+
+          python -m pip install --upgrade pip
+          python -m pip install -r "$CI_REQUIREMENTS"
+
+          curl --fail --location --show-error \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            --connect-timeout 30 \
+            --max-time 1800 \
+            --output "$MODEL_WHEEL" \
+            "$MODEL_URL"
+
+          MODEL_SIZE="$(stat -c '%s' "$MODEL_WHEEL")"
+          echo "Downloaded model bytes: $MODEL_SIZE"
+
+          test "$MODEL_SIZE" -gt 500000000
+          python -m zipfile -t "$MODEL_WHEEL"
+          python -m pip install "$MODEL_WHEEL"
+          python -m pip check
+
+          python - <<'PY'
+          import importlib.metadata as metadata
+          import spacy
+
+          assert metadata.version("en-core-web-lg") == "3.7.1"
+
+          nlp = spacy.load("en_core_web_lg")
+          print("spaCy:", spacy.__version__)
+          print("Model loading: SUCCESS")
+          print("Pipeline:", nlp.pipe_names)
+          PY
+
+      - name: Collect tests
+        run: python -m pytest --collect-only -q
+
+      - name: Run complete test suite
+        run: python -m pytest -q
